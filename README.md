@@ -61,7 +61,7 @@ docker --version
 ### 1. Clone project
 
 ```bash
-git clone <repository-url>
+git clone [<repository-url>](https://github.com/Tuan250206/BrewLite.git)
 cd BrewLite
 ```
 
