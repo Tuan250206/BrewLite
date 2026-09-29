@@ -25,7 +25,7 @@ async function bootstrap() {
     .addBearerAuth()
     .build();
   const swaggerDocument = SwaggerModule.createDocument(app, swaggerConfig);
-  SwaggerModule.setup('api', app, swaggerDocument);
+  SwaggerModule.setup('swagger', app, swaggerDocument);
 
   await app.listen(3001); // Đổi sang cổng 3001 để tránh trùng cổng 3000 với Next.js
   console.log(`Backend is running on: http://localhost:3001`);
