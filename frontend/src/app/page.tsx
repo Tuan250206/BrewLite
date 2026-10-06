@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { Coffee, Plus, ShoppingBag, Loader2
 } from "lucide-react";
 import Image from "next/image";
+import Link from "next/link";
 
 interface BackendProduct {
   id: string | number;
@@ -118,19 +119,22 @@ export default function Home() {
                     key={product.id}
                     className="group flex flex-col border border-stone-200 bg-white shadow-[0_16px_30px_rgba(17,12,12,0.04)]"
                   >
-                    <div className="relative h-40 overflow-hidden bg-[#f7f2eb]">
-                      <Image
-                        src={product.imageUrl || "/images/brew-latte.png"}
-                        alt={`Minh họa ${product.name}`}
-                        fill
-                        sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
-                        className="object-cover object-center drop-shadow-lg"
-                      />
-                    </div>
+                    <Link href={`/products/${product.id}`} className="block overflow-hidden">
+                      <div className="relative h-40 overflow-hidden bg-[#f7f2eb]">
+                        <Image
+                          src={product.imageUrl || "/images/brew-latte.png"}
+                          alt={`Minh họa ${product.name}`}
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+                          className="object-cover object-center drop-shadow-lg transition duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                    </Link>
 
                     <div className="flex flex-1 flex-col p-4">
-
-                      <h3 className="mt-3 text-xl font-semibold text-stone-900">{product.name}</h3>
+                      <Link href={`/products/${product.id}`}>
+                        <h3 className="mt-3 text-xl font-semibold text-stone-900 transition hover:text-amber-800">{product.name}</h3>
+                      </Link>
                       <p className="mt-2 text-sm leading-6 text-stone-600">
                         Hương vị nguyên bản, chuẩn phong cách BrewLite.
                       </p>
@@ -141,9 +145,11 @@ export default function Home() {
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
                         </div>
 
-                        <button className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]">
+                        <Link href={`/products/${product.id}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
+                        >
                           <Plus size={18} />
-                        </button>
+                        </Link>
                       </div>
                     </div>
                   </article>

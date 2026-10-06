@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'next/navigation';
+import Link from 'next/link';
 
 // Danh sách Option / Topping
 const SIZE_OPTIONS = [
@@ -120,16 +121,31 @@ export default function ProductDetailPage() {
 
   return (
     <div className="container mx-auto p-6 max-w-4xl">
-      <h1 className="text-2xl font-bold mb-6 text-gray-800">
-        Chi tiết sản phẩm #{productId}
-      </h1>
+      <div className="mb-6 flex items-center justify-between">
+        <Link
+          href="/"
+          className="inline-flex items-center gap-2 rounded-full border border-stone-300 bg-white px-4 py-2 text-sm font-medium text-stone-700 shadow-sm transition hover:bg-stone-50 hover:border-stone-400 active:scale-95"
+        >
+          <span className="text-base leading-none">←</span>
+          <span>Quay lại thực đơn</span>
+        </Link>
+      </div>
+      
+      <div className="mb-6">
+        <span className="text-lg font-semibold uppercase tracking-wider text-amber-700">
+          Chi tiết sản phẩm
+        </span>
+        <h1 className="mt-1 text-4xl font-extrabold text-stone-900">
+          {product?.name || "Đang tải tên món..."}
+        </h1>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-8 bg-white p-6 rounded-xl shadow-md border">
         {/* Khung ảnh sản phẩm */}
-        <div className="bg-amber-50 rounded-xl h-80 flex flex-col items-center justify-center border border-amber-200 overflow-hidden">
-          {product?.image ? (
+        <div className="bg-amber-50 rounded-xl h-80 flex flex-col items-center justify-center border border-amber-200 overflow-hidden relative">
+          {product?.imageUrl || product?.image ? (
             <img
-              src={product.image}
+              src={product.imageUrl || product.image}
               alt={product.name}
               className="w-full h-full object-cover"
             />
