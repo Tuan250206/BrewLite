@@ -1,23 +1,261 @@
-import AddToCartTestButton from "@/components/cart/AddToCartTestButton";
-import CartView from "@/components/cart/CartView";
+"use client";
+
+import { useEffect, useState } from "react";
+import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react";
+import Image from "next/image";
+import Link from "next/link";
+import { useCartStore } from "@/stores/cartStore";
+
+interface BackendProduct {
+  id: string | number;
+  name: string;
+  price: number;
+  imageUrl?: string;
+  stock?: number;
+}
+
+const DELIVERY_FEE = 15000;
+
+const formatPrice = (value: number) =>
+  new Intl.NumberFormat("vi-VN", {
+    style: "currency",
+    currency: "VND",
+    maximumFractionDigits: 0,
+  }).format(value);
 
 export default function Home() {
+  const [products, setProducts] = useState<BackendProduct[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [hydrated, setHydrated] = useState(false);
+
+  const items = useCartStore((state) => state.items);
+  const removeItem = useCartStore((state) => state.removeItem);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const totalItems = useCartStore((state) => state.totalItems);
+  const totalPrice = useCartStore((state) => state.totalPrice);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    fetch("http://localhost:3001/products")
+      .then((res) => {
+        if (!res.ok) throw new Error("Lỗi khi tải danh sách sản phẩm");
+        return res.json();
+      })
+      .then((data) => {
+        setProducts(data);
+        setLoading(false);
+      })
+      .catch((err) => {
+        console.error("Lỗi fetch products:", err);
+        setLoading(false);
+      });
+  }, []);
+
+  const itemCount = hydrated ? totalItems() : 0;
+  const subtotal = hydrated ? totalPrice() : 0;
+  const cartList = hydrated ? items : [];
+  const grandTotal = cartList.length > 0 ? subtotal + DELIVERY_FEE : 0;
+
   return (
-    <div className="min-h-screen bg-zinc-50 px-4 py-10 font-sans dark:bg-black">
-      <main className="mx-auto flex w-full max-w-2xl flex-col gap-6">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <div>
-            <h1 className="text-2xl font-semibold text-zinc-900 dark:text-zinc-50">
-              BrewLite Cart
-            </h1>
-            <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
-              Task 5 — thử nghiệm giỏ hàng
+    <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
+      <header className="sticky top-0 z-20 border-b border-stone-200/80 bg-[#f7f2eb]/90 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#1b120d] text-[#f6d49a] shadow-sm">
+              <Coffee size={22} />
+            </div>
+            <div>
+              <p className="text-[10px] font-semibold uppercase tracking-[0.22em] text-stone-500">
+                BrewLite
+              </p>
+              <h1 className="text-lg font-semibold text-stone-900">Coffee House</h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#2a1b12]">
+              <ShoppingBag size={18} />
+              <span>Giỏ hàng</span>
+              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900">
+                {itemCount}
+              </span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
+        <section>
+          <div className="bg-[#1d1917] p-6 text-white shadow-[0_20px_60px_rgba(26,22,17,0.18)] sm:p-8">
+            <h2 className="max-w-2xl text-4xl font-bold tracking-tight sm:text-5xl">
+              Đặt đồ uống
+              <span className="block text-[#f6d49a]">theo phong cách của bạn</span>
+            </h2>
+
+            <p className="mt-4 max-w-2xl text-sm leading-7 text-stone-300 sm:text-base">
+              Khám phá các món cà phê, trà và thức uống đá xay được pha theo phong cách hiện đại,
+              chuẩn vị và tiết kiệm thời gian ở mọi lúc trong ngày.
             </p>
           </div>
-          <AddToCartTestButton />
-        </div>
+        </section>
 
-        <CartView />
+        <section className="mt-8 grid gap-6 xl:grid-cols-[2.2fr_0.8fr]">
+          {/* Lưới sản phẩm */}
+          <div className="min-h-[400px]">
+            {/* 1. LOADING STATE */}
+            {loading && (
+              <div className="flex h-72 flex-col items-center justify-center gap-3 rounded-2xl border border-stone-200 bg-white text-stone-500">
+                <Loader2 className="h-8 w-8 animate-spin text-[#1d1917]" />
+                <p className="text-sm font-medium">Đang tải thực đơn đồ uống...</p>
+              </div>
+            )}
+
+            {/* 2. EMPTY STATE */}
+            {!loading && products.length === 0 && (
+              <div className="flex h-72 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-stone-300 bg-white p-6 text-center">
+                <Coffee className="h-10 w-10 text-stone-400" />
+                <p className="text-base font-semibold text-stone-700">Chưa có món nào trong thực đơn</p>
+                <p className="text-xs text-stone-500">Vui lòng kiểm tra lại kết nối backend hoặc nạp dữ liệu seed.</p>
+              </div>
+            )}
+
+            {/* 3. DỮ LIỆU THỰC TẾ TỪ API */}
+            {!loading && products.length > 0 && (
+              <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
+                {products.map((product) => (
+                  <article
+                    key={product.id}
+                    className="group flex flex-col border border-stone-200 bg-white shadow-[0_16px_30px_rgba(17,12,12,0.04)]"
+                  >
+                    <Link href={`/products/${product.id}`} className="block overflow-hidden">
+                      <div className="relative h-40 overflow-hidden bg-[#f7f2eb]">
+                        <Image
+                          src={product.imageUrl || "/images/brew-latte.png"}
+                          alt={`Minh họa ${product.name}`}
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 33vw"
+                          className="object-cover object-center drop-shadow-lg transition duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                    </Link>
+
+                    <div className="flex flex-1 flex-col p-4">
+                      <Link href={`/products/${product.id}`}>
+                        <h3 className="mt-3 text-xl font-semibold text-stone-900 transition hover:text-amber-800">{product.name}</h3>
+                      </Link>
+                      <p className="mt-2 text-sm leading-6 text-stone-600">
+                        Hương vị nguyên bản, chuẩn phong cách BrewLite.
+                      </p>
+
+                      <div className="mt-auto flex items-center justify-between pt-4">
+                        <div>
+                          <p className="text-[11px] tracking-[0.08em] text-stone-500">Giá</p>
+                          <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
+                        </div>
+
+                        <Link
+                          href={`/products/${product.id}`}
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
+                        >
+                          <Plus size={18} />
+                        </Link>
+                      </div>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Sidebar Giỏ hàng — dùng Zustand store thật */}
+          <aside className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xl font-semibold">Giỏ hàng</h3>
+              <span className="rounded-full bg-white/8 px-2.5 py-1 text-xs font-medium text-[#f6d49a]">
+                {itemCount} món
+              </span>
+            </div>
+
+            <div className="mt-5 space-y-4">
+              {cartList.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-4 text-sm text-stone-300">
+                  Giỏ hàng trống
+                </div>
+              ) : (
+                cartList.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">{item.name}</p>
+                      <p className="mt-1 text-sm text-stone-300">
+                        Size {item.size}
+                        {item.topping ? ` • ${item.topping}` : ""}
+                      </p>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`Giảm số lượng ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <span className="min-w-5 text-center text-sm">{item.quantity}</span>
+                        <button
+                          type="button"
+                          aria-label={`Tăng số lượng ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+                        >
+                          <Plus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Xóa ${item.name}`}
+                          onClick={() => removeItem(item.id)}
+                          className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="shrink-0 font-semibold text-[#f6d49a]">
+                      {formatPrice(item.quantity * item.unitPrice)}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <div className="mt-6 space-y-3 border-t border-white/10 pt-4 text-sm text-stone-300">
+              <div className="flex items-center justify-between">
+                <span>Tạm tính</span>
+                <span>{formatPrice(subtotal)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span>Phí giao hàng</span>
+                <span>{formatPrice(cartList.length > 0 ? DELIVERY_FEE : 0)}</span>
+              </div>
+              <div className="flex items-center justify-between text-base font-semibold text-white">
+                <span>Tổng cộng</span>
+                <span>{formatPrice(grandTotal)}</span>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={cartList.length === 0}
+              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Tiến hành thanh toán
+            </button>
+          </aside>
+        </section>
       </main>
     </div>
   );
