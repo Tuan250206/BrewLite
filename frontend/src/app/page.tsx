@@ -1,9 +1,10 @@
 "use client";
+
 import { useEffect, useState } from "react";
-import { Coffee, Plus, ShoppingBag, Loader2
-} from "lucide-react";
+import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
+import { useCartStore } from "@/stores/cartStore";
 
 interface BackendProduct {
   id: string | number;
@@ -13,10 +14,7 @@ interface BackendProduct {
   stock?: number;
 }
 
-const cartItems = [
-  { name: "Brew Latte", quantity: 1, price: 59000 },
-  { name: "Vanilla Matcha", quantity: 2, price: 61000 },
-];
+const DELIVERY_FEE = 15000;
 
 const formatPrice = (value: number) =>
   new Intl.NumberFormat("vi-VN", {
@@ -28,6 +26,18 @@ const formatPrice = (value: number) =>
 export default function Home() {
   const [products, setProducts] = useState<BackendProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [hydrated, setHydrated] = useState(false);
+
+  const items = useCartStore((state) => state.items);
+  const removeItem = useCartStore((state) => state.removeItem);
+  const updateQuantity = useCartStore((state) => state.updateQuantity);
+  const totalItems = useCartStore((state) => state.totalItems);
+  const totalPrice = useCartStore((state) => state.totalPrice);
+  const addItem = useCartStore((state) => state.addItem);
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
 
   useEffect(() => {
     fetch("http://localhost:3001/products")
@@ -45,7 +55,10 @@ export default function Home() {
       });
   }, []);
 
-  const subtotal = cartItems.reduce((sum, item) => sum + item.quantity * item.price, 0);
+  const itemCount = hydrated ? totalItems() : 0;
+  const subtotal = hydrated ? totalPrice() : 0;
+  const cartList = hydrated ? items : [];
+  const grandTotal = cartList.length > 0 ? subtotal + DELIVERY_FEE : 0;
 
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
@@ -68,7 +81,7 @@ export default function Home() {
               <ShoppingBag size={18} />
               <span>Giỏ hàng</span>
               <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900">
-                3
+                {itemCount}
               </span>
             </button>
           </div>
@@ -89,7 +102,6 @@ export default function Home() {
             </p>
           </div>
         </section>
-
 
         <section className="mt-8 grid gap-6 xl:grid-cols-[2.2fr_0.8fr]">
           {/* Lưới sản phẩm */}
@@ -145,11 +157,22 @@ export default function Home() {
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
                         </div>
 
-                        <Link href={`/products/${product.id}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addItem({
+                              productId: String(product.id),
+                              name: product.name,
+                              size: "M",
+                              unitPrice: product.price,
+                              quantity: 1,
+                            })
+                          }
                           className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
                         >
                           <Plus size={18} />
-                        </Link>
+                        </button>
+
                       </div>
                     </div>
                   </article>
@@ -158,25 +181,66 @@ export default function Home() {
             )}
           </div>
 
-          {/* Sidebar Giỏ hàng */}
+          {/* Sidebar Giỏ hàng — dùng Zustand store thật */}
           <aside className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-semibold">Giỏ hàng</h3>
               <span className="rounded-full bg-white/8 px-2.5 py-1 text-xs font-medium text-[#f6d49a]">
-                3 món
+                {itemCount} món
               </span>
             </div>
 
             <div className="mt-5 space-y-4">
-              {cartItems.map((item) => (
-                <div key={item.name} className="flex items-center justify-between rounded-2xl border border-white/10 bg-white/5 p-3">
-                  <div>
-                    <p className="font-medium text-white">{item.name}</p>
-                    <p className="mt-1 text-sm text-stone-300">Số lượng: {item.quantity}</p>
-                  </div>
-                  <p className="font-semibold text-[#f6d49a]">{formatPrice(item.quantity * item.price)}</p>
+              {cartList.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-white/15 bg-white/5 p-4 text-sm text-stone-300">
+                  Giỏ hàng trống
                 </div>
-              ))}
+              ) : (
+                cartList.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-center justify-between gap-3 rounded-2xl border border-white/10 bg-white/5 p-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-medium text-white">{item.name}</p>
+                      <p className="mt-1 text-sm text-stone-300">
+                        Size {item.size}
+                        {item.topping ? ` • ${item.topping}` : ""}
+                      </p>
+                      <div className="mt-2 flex items-center gap-2">
+                        <button
+                          type="button"
+                          aria-label={`Giảm số lượng ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+                        >
+                          <Minus size={12} />
+                        </button>
+                        <span className="min-w-5 text-center text-sm">{item.quantity}</span>
+                        <button
+                          type="button"
+                          aria-label={`Tăng số lượng ${item.name}`}
+                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
+                        >
+                          <Plus size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Xóa ${item.name}`}
+                          onClick={() => removeItem(item.id)}
+                          className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                    <p className="shrink-0 font-semibold text-[#f6d49a]">
+                      {formatPrice(item.quantity * item.unitPrice)}
+                    </p>
+                  </div>
+                ))
+              )}
             </div>
 
             <div className="mt-6 space-y-3 border-t border-white/10 pt-4 text-sm text-stone-300">
@@ -186,15 +250,19 @@ export default function Home() {
               </div>
               <div className="flex items-center justify-between">
                 <span>Phí giao hàng</span>
-                <span>{formatPrice(15000)}</span>
+                <span>{formatPrice(cartList.length > 0 ? DELIVERY_FEE : 0)}</span>
               </div>
               <div className="flex items-center justify-between text-base font-semibold text-white">
                 <span>Tổng cộng</span>
-                <span>{formatPrice(subtotal + 15000)}</span>
+                <span>{formatPrice(grandTotal)}</span>
               </div>
             </div>
 
-            <button className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d]">
+            <button
+              type="button"
+              disabled={cartList.length === 0}
+              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50"
+            >
               Tiến hành thanh toán
             </button>
           </aside>

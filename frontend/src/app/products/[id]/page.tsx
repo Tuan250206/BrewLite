@@ -3,6 +3,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { useCartStore } from "@/stores/cartStore";
+import AddToCartModal from "@/components/cart/AddToCartModal";
 
 // Danh sách Option / Topping
 const SIZE_OPTIONS = [
@@ -25,6 +27,9 @@ export default function ProductDetailPage() {
   const params = useParams();
   const productId = params.id;
 
+  const addItem = useCartStore((state) => state.addItem);
+  const [showSuccessModal, setShowSuccessModal] = useState(false);
+  
   // State dữ liệu sản phẩm từ Backend
   const [product, setProduct] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -85,30 +90,26 @@ export default function ProductDetailPage() {
   // Tổng tiền = Giá đơn vị x Số lượng
   const totalPrice = unitPrice * quantity;
 
-  // Xử lý Thêm vào giỏ hàng (Lưu vào localStorage)
+  // Xử lý Thêm vào giỏ hàng qua Zustand Store
   const handleAddToCart = () => {
-    const cartItem = {
-      id: `${product?.id}-${selectedSize.id}-${Date.now()}`,
-      productId: product?.id,
-      name: product?.name,
-      size: selectedSize.name,
-      sugar: selectedSugar,
-      ice: selectedIce,
-      toppings: selectedToppings.map(
-        (tId) => TOPPING_OPTIONS.find((t) => t.id === tId)?.name
-      ),
-      price: unitPrice,
-      quantity,
-      totalPrice,
-    };
+    if (!product) return;
 
-    const existingCart = JSON.parse(
-      localStorage.getItem('brewlite_cart') || '[]'
-    );
-    const updatedCart = [...existingCart, cartItem];
-    localStorage.setItem('brewlite_cart', JSON.stringify(updatedCart));
+    // Ghép topping thành chuỗi (ví dụ: "Trân châu đen, Pudding trứng")
+    const toppingNames = selectedToppings
+      .map((tId) => TOPPING_OPTIONS.find((t) => t.id === tId)?.name)
+      .filter(Boolean)
+      .join(", ");
 
-    alert(`Đã thêm "${product?.name}" vào giỏ hàng thành công!`);
+    addItem({
+      productId: String(product.id),
+      name: product.name,
+      size: selectedSize.id as "S" | "M" | "L",
+      topping: toppingNames || null,
+      unitPrice: unitPrice, // Giá 1 ly đã tính kèm size và topping
+      quantity: quantity,
+    });
+
+    setShowSuccessModal(true);
   };
 
   if (loading) {
@@ -303,6 +304,13 @@ export default function ProductDetailPage() {
           </button>
         </div>
       </div>
+
+      <AddToCartModal
+        isOpen={showSuccessModal}
+        onClose={() => setShowSuccessModal(false)}
+        productName={product?.name || "Món đồ uống"}
+        quantity={quantity}
+      />
     </div>
   );
 }
