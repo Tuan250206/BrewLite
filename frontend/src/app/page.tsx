@@ -14,8 +14,6 @@ interface BackendProduct {
   stock?: number;
 }
 
-const DELIVERY_FEE = 15000;
-
 const formatPrice = (value: number) =>
   new Intl.NumberFormat("vi-VN", {
     style: "currency",
@@ -58,7 +56,12 @@ export default function Home() {
   const itemCount = hydrated ? totalItems() : 0;
   const subtotal = hydrated ? totalPrice() : 0;
   const cartList = hydrated ? items : [];
-  const grandTotal = cartList.length > 0 ? subtotal + DELIVERY_FEE : 0;
+  const scrollToCart = () => {
+  const el = document.getElementById("cart-sidebar");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
@@ -77,12 +80,18 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-3">
-            <button className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#2a1b12]">
+            <button
+              type="button"
+              onClick={scrollToCart}
+              className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#2a1b12]"
+            >
               <ShoppingBag size={18} />
               <span>Giỏ hàng</span>
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900">
-                {itemCount}
-              </span>
+              {itemCount > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900 animate-in fade-in zoom-in-75">
+                  {itemCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -182,7 +191,7 @@ export default function Home() {
           </div>
 
           {/* Sidebar Giỏ hàng — dùng Zustand store thật */}
-          <aside className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
+          <aside id="cart-sidebar" className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-semibold">Giỏ hàng</h3>
               <span className="rounded-full bg-white/8 px-2.5 py-1 text-xs font-medium text-[#f6d49a]">
@@ -248,13 +257,9 @@ export default function Home() {
                 <span>Tạm tính</span>
                 <span>{formatPrice(subtotal)}</span>
               </div>
-              <div className="flex items-center justify-between">
-                <span>Phí giao hàng</span>
-                <span>{formatPrice(cartList.length > 0 ? DELIVERY_FEE : 0)}</span>
-              </div>
               <div className="flex items-center justify-between text-base font-semibold text-white">
                 <span>Tổng cộng</span>
-                <span>{formatPrice(grandTotal)}</span>
+                <span>{formatPrice(subtotal)}</span>
               </div>
             </div>
 
