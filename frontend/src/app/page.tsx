@@ -33,6 +33,7 @@ export default function Home() {
   const updateQuantity = useCartStore((state) => state.updateQuantity);
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
+  const addItem = useCartStore((state) => state.addItem);
 
   useEffect(() => {
     setHydrated(true);
@@ -156,12 +157,22 @@ export default function Home() {
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
                         </div>
 
-                        <Link
-                          href={`/products/${product.id}`}
+                        <button
+                          type="button"
+                          onClick={() =>
+                            addItem({
+                              productId: String(product.id),
+                              name: product.name,
+                              size: "M",
+                              unitPrice: product.price,
+                              quantity: 1,
+                            })
+                          }
                           className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
                         >
                           <Plus size={18} />
-                        </Link>
+                        </button>
+
                       </div>
                     </div>
                   </article>
