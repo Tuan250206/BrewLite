@@ -32,6 +32,7 @@ export default function Home() {
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
   const addItem = useCartStore((state) => state.addItem);
+  const clearCart = useCartStore((state) => state.clearCart);
 
   useEffect(() => {
     setHydrated(true);
@@ -214,7 +215,7 @@ export default function Home() {
                       <p className="font-medium text-white">{item.name}</p>
                       <p className="mt-1 text-sm text-stone-300">
                         Size {item.size}
-                        {item.topping ? ` • ${item.topping}` : ""}
+                        {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
                       </p>
                       <div className="mt-2 flex items-center gap-2">
                         <button
@@ -253,10 +254,6 @@ export default function Home() {
             </div>
 
             <div className="mt-6 space-y-3 border-t border-white/10 pt-4 text-sm text-stone-300">
-              <div className="flex items-center justify-between">
-                <span>Tạm tính</span>
-                <span>{formatPrice(subtotal)}</span>
-              </div>
               <div className="flex items-center justify-between text-base font-semibold text-white">
                 <span>Tổng cộng</span>
                 <span>{formatPrice(subtotal)}</span>
