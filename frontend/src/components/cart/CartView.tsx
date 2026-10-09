@@ -46,7 +46,7 @@ export default function CartView() {
               </h3>
               <p className="mt-1 text-sm text-zinc-500 dark:text-zinc-400">
                 Size {item.size}
-                {item.topping ? ` • ${item.topping}` : ""}
+                {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
               </p>
               <p className="mt-2 text-sm font-medium text-amber-700 dark:text-amber-400">
                 {formatPrice(item.unitPrice)} / ly

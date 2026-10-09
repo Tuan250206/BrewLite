@@ -1,0 +1,85 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../prisma.service';
+import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
+import { OrderStatus } from './order-status.enum';
+
+const SIZE_MODIFIERS: Record<ProductSize, number> = {
+  [ProductSize.S]: -5000,
+  [ProductSize.M]: 0,
+  [ProductSize.L]: 10000,
+};
+
+const TOPPING_PRICES: Record<ToppingType, number> = {
+  [ToppingType.TRAN_CHAU_DEN]: 10000,
+  [ToppingType.THACH_TRAI_CAY]: 8000,
+  [ToppingType.CREAM_CHEESE]: 15000,
+  [ToppingType.PUDDING_TRUNG]: 10000,
+};
+
+@Injectable()
+export class OrdersService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async create(userId: string, dto: CreateOrderDto) {
+    if (dto.items.length === 0) {
+      throw new BadRequestException('Order must contain at least one item');
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const productIds = dto.items.map((item) => item.productId);
+      const products = await transaction.product.findMany({
+        where: { id: { in: productIds } },
+      });
+      const productsById = new Map(
+        products.map((product) => [product.id, product]),
+      );
+
+      const orderItems = dto.items.map((item) => {
+        const product = productsById.get(item.productId);
+        if (!product) {
+          throw new NotFoundException(`Product not found: ${item.productId}`);
+        }
+        if (product.stock < item.qty) {
+          throw new BadRequestException(
+            `Insufficient stock for: ${product.name}`,
+          );
+        }
+
+        const sizeModifier = SIZE_MODIFIERS[item.size] ?? 0;
+        const toppingPrice = item.topping && item.topping.length > 0 ? item.topping.reduce((sum, t) => sum + (TOPPING_PRICES[t] ?? 0), 0) : 0;
+        const unitPrice = Math.max(0, product.price + sizeModifier + toppingPrice);
+
+        return {
+          productId: product.id,
+          size: item.size,
+          topping: item.topping && item.topping.length > 0 ? item.topping.join(', ') : null,
+          qty: item.qty,
+          lineTotal: unitPrice * item.qty,
+        };
+      });
+
+      const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+      return transaction.order.create({
+        data: {
+          userId,
+          status: OrderStatus.PENDING,
+          total,
+          items: { create: orderItems },
+        },
+        include: { items: true },
+      });
+    });
+  }
+
+  findMine(userId: string) {
+    return this.prisma.order.findMany({
+      where: { userId },
+      include: { items: true },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+}

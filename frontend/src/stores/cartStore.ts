@@ -8,7 +8,7 @@ export interface CartItem {
   productId: string;
   name: string;
   size: CartSize;
-  topping?: string | null;
+  topping?: string[] | null;
   quantity: number;
   unitPrice: number;
 }
@@ -17,7 +17,7 @@ export interface AddCartItemInput {
   productId: string;
   name: string;
   size: CartSize;
-  topping?: string | null;
+  topping?: string[] | null;
   quantity?: number;
   unitPrice: number;
 }
@@ -35,9 +35,13 @@ interface CartState {
 function buildCartItemId(
   productId: string,
   size: CartSize,
-  topping?: string | null,
+  topping?: string[] | null,
 ): string {
-  return `${productId}-${size}-${topping ?? "none"}`;
+  const toppingKey = topping?.length
+    ? JSON.stringify([...topping].sort())
+    : "none";
+
+  return `${productId}-${size}-${toppingKey}`;
 }
 
 export const useCartStore = create<CartState>()(

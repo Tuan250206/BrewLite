@@ -13,9 +13,6 @@ const SIZE_OPTIONS = [
   { id: 'L', name: 'Large', extraPrice: 10000 },
 ];
 
-const ICE_OPTIONS = ['0%', '50%', '100%'];
-const SUGAR_OPTIONS = ['0%', '50%', '100%'];
-
 const TOPPING_OPTIONS = [
   { id: 'tp1', name: 'Trân châu đen', price: 10000 },
   { id: 'tp2', name: 'Thạch trái cây', price: 8000 },
@@ -36,8 +33,6 @@ export default function ProductDetailPage() {
 
   // State lựa chọn của người dùng
   const [selectedSize, setSelectedSize] = useState(SIZE_OPTIONS[1]); // Mặc định Size M
-  const [selectedIce, setSelectedIce] = useState('100%');
-  const [selectedSugar, setSelectedSugar] = useState('100%');
   const [selectedToppings, setSelectedToppings] = useState<string[]>([]);
   const [quantity, setQuantity] = useState(1);
 
@@ -97,14 +92,12 @@ export default function ProductDetailPage() {
     // Ghép topping thành chuỗi (ví dụ: "Trân châu đen, Pudding trứng")
     const toppingNames = selectedToppings
       .map((tId) => TOPPING_OPTIONS.find((t) => t.id === tId)?.name)
-      .filter(Boolean)
-      .join(", ");
-
+      .filter((name): name is string => Boolean(name));
     addItem({
       productId: String(product.id),
       name: product.name,
       size: selectedSize.id as "S" | "M" | "L",
-      topping: toppingNames || null,
+      topping: toppingNames.length > 0 ? toppingNames : undefined,
       unitPrice: unitPrice, // Giá 1 ly đã tính kèm size và topping
       quantity: quantity,
     });
@@ -192,50 +185,6 @@ export default function ProductDetailPage() {
                       {item.extraPrice.toLocaleString('vi-VN')}đ)
                     </span>
                   )}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 2. Chọn Lượng Đường */}
-          <div>
-            <label className="block font-semibold text-gray-700 mb-2">
-              Lượng đường:
-            </label>
-            <div className="flex gap-3">
-              {SUGAR_OPTIONS.map((item) => (
-                <button
-                  key={item}
-                  onClick={() => setSelectedSugar(item)}
-                  className={`flex-1 py-1.5 rounded-lg border text-sm font-medium transition ${
-                    selectedSugar === item
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border-gray-300'
-                  }`}
-                >
-                  {item}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* 3. Chọn Lượng Đá */}
-          <div>
-            <label className="block font-semibold text-gray-700 mb-2">
-              Lượng đá:
-            </label>
-            <div className="flex gap-3">
-              {ICE_OPTIONS.map((item) => (
-                <button
-                  key={item}
-                  onClick={() => setSelectedIce(item)}
-                  className={`flex-1 py-1.5 rounded-lg border text-sm font-medium transition ${
-                    selectedIce === item
-                      ? 'bg-amber-600 text-white border-amber-600'
-                      : 'bg-gray-50 text-gray-700 hover:bg-gray-100 border-gray-300'
-                  }`}
-                >
-                  {item}
                 </button>
               ))}
             </div>

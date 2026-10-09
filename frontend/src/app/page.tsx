@@ -5,6 +5,10 @@ import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react"
 import Image from "next/image";
 import Link from "next/link";
 import { useCartStore } from "@/stores/cartStore";
+import UserNav from "@/components/layout/UserNav";
+import AuthModal from "@/components/auth/AuthModal";
+import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
+import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
 
 interface BackendProduct {
   id: string | number;
@@ -13,8 +17,6 @@ interface BackendProduct {
   imageUrl?: string;
   stock?: number;
 }
-
-const DELIVERY_FEE = 15000;
 
 const formatPrice = (value: number) =>
   new Intl.NumberFormat("vi-VN", {
@@ -34,7 +36,12 @@ export default function Home() {
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
   const addItem = useCartStore((state) => state.addItem);
-
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
+  const clearCart = useCartStore((state) => state.clearCart);
+  const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
   useEffect(() => {
     setHydrated(true);
   }, []);
@@ -55,10 +62,90 @@ export default function Home() {
       });
   }, []);
 
+  useEffect(() => {
+    const token = localStorage.getItem('accessToken');
+    const userStr = localStorage.getItem('currentUser');
+    if (token && userStr) {
+      try {
+        setCurrentUser(JSON.parse(userStr));
+      } catch {
+        setCurrentUser(null);
+      }
+    }
+  }, []);
+  
+  const handleLogout = () => {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('currentUser');
+    setCurrentUser(null);
+  };
+
+  const handleCheckoutClick = () => {
+    if (cartList.length === 0) {
+      alert('Giỏ hàng đang trống!');
+      return;
+    }
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowAuthModal(true);
+      return;
+    }
+    setShowConfirmModal(true);
+  };
+  
+  const handleConfirmOrder = async () => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowConfirmModal(false);
+      setShowAuthModal(true);
+      return;
+    }
+
+    setIsCheckingOut(true);
+    try {
+      const payload = {
+        items: items.map((item) => ({
+          productId: item.productId,
+          size: item.size,
+          topping: Array.isArray(item.topping) && item.topping.length > 0 ? item.topping : undefined,
+          qty: item.quantity,
+        })),
+      };
+
+      const res = await fetch('http://localhost:3001/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Tạo đơn hàng thất bại');
+      }
+
+      setShowConfirmModal(false);
+      clearCart(); // Xóa sạch giỏ hàng trong Zustand
+      setSuccessOrderId(String(data.id));
+    } catch (err: any) {
+      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
+
   const itemCount = hydrated ? totalItems() : 0;
   const subtotal = hydrated ? totalPrice() : 0;
   const cartList = hydrated ? items : [];
-  const grandTotal = cartList.length > 0 ? subtotal + DELIVERY_FEE : 0;
+  const scrollToCart = () => {
+  const el = document.getElementById("cart-sidebar");
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth" });
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
@@ -77,13 +164,24 @@ export default function Home() {
           </div>
 
           <div className="flex items-center gap-3">
-            <button className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#2a1b12]">
+            <button
+              type="button"
+              onClick={scrollToCart}
+              className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm transition hover:bg-[#2a1b12]"
+            >
               <ShoppingBag size={18} />
               <span>Giỏ hàng</span>
-              <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900">
-                {itemCount}
-              </span>
+              {itemCount > 0 && (
+                <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-[#f6d49a] px-1 text-xs font-bold text-stone-900 animate-in fade-in zoom-in-75">
+                  {itemCount}
+                </span>
+              )}
             </button>
+            <UserNav
+              currentUser={currentUser}
+              onOpenAuthModal={() => setShowAuthModal(true)}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       </header>
@@ -182,7 +280,7 @@ export default function Home() {
           </div>
 
           {/* Sidebar Giỏ hàng — dùng Zustand store thật */}
-          <aside className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
+          <aside id="cart-sidebar" className="bg-[#1d1917] p-5 text-white shadow-[0_18px_50px_rgba(17,12,12,0.18)]">
             <div className="flex items-center justify-between">
               <h3 className="text-xl font-semibold">Giỏ hàng</h3>
               <span className="rounded-full bg-white/8 px-2.5 py-1 text-xs font-medium text-[#f6d49a]">
@@ -205,7 +303,7 @@ export default function Home() {
                       <p className="font-medium text-white">{item.name}</p>
                       <p className="mt-1 text-sm text-stone-300">
                         Size {item.size}
-                        {item.topping ? ` • ${item.topping}` : ""}
+                        {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
                       </p>
                       <div className="mt-2 flex items-center gap-2">
                         <button
@@ -244,30 +342,42 @@ export default function Home() {
             </div>
 
             <div className="mt-6 space-y-3 border-t border-white/10 pt-4 text-sm text-stone-300">
-              <div className="flex items-center justify-between">
-                <span>Tạm tính</span>
-                <span>{formatPrice(subtotal)}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span>Phí giao hàng</span>
-                <span>{formatPrice(cartList.length > 0 ? DELIVERY_FEE : 0)}</span>
-              </div>
               <div className="flex items-center justify-between text-base font-semibold text-white">
                 <span>Tổng cộng</span>
-                <span>{formatPrice(grandTotal)}</span>
+                <span>{formatPrice(subtotal)}</span>
               </div>
             </div>
 
             <button
               type="button"
+              onClick={handleCheckoutClick}
               disabled={cartList.length === 0}
-              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               Tiến hành thanh toán
             </button>
           </aside>
         </section>
       </main>
+      <AuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onSuccess={(token, user) => {
+          setCurrentUser(user);
+        }}
+      />
+      <CheckoutConfirmModal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        onConfirm={handleConfirmOrder}
+        items={cartList}
+        totalPrice={subtotal}
+        loading={isCheckingOut}
+      />
+      <OrderSuccessModal
+        orderId={successOrderId}
+        onClose={() => setSuccessOrderId(null)}
+      />
     </div>
   );
 }
