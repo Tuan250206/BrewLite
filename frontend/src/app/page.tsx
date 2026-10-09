@@ -5,6 +5,10 @@ import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react"
 import Image from "next/image";
 import Link from "next/link";
 import { useCartStore } from "@/stores/cartStore";
+import UserNav from "@/components/layout/UserNav";
+import AuthModal from "@/components/auth/AuthModal";
+import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
+import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
 
 interface BackendProduct {
   id: string | number;
@@ -32,8 +36,12 @@ export default function Home() {
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
   const addItem = useCartStore((state) => state.addItem);
+  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [showAuthModal, setShowAuthModal] = useState(false);
+  const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
-
+  const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
   useEffect(() => {
     setHydrated(true);
   }, []);
@@ -53,6 +61,81 @@ export default function Home() {
         setLoading(false);
       });
   }, []);
+
+  useEffect(() => {
+    const token = localStorage.getItem('accessToken');
+    const userStr = localStorage.getItem('currentUser');
+    if (token && userStr) {
+      try {
+        setCurrentUser(JSON.parse(userStr));
+      } catch {
+        setCurrentUser(null);
+      }
+    }
+  }, []);
+  
+  const handleLogout = () => {
+    localStorage.removeItem('accessToken');
+    localStorage.removeItem('currentUser');
+    setCurrentUser(null);
+  };
+
+  const handleCheckoutClick = () => {
+    if (cartList.length === 0) {
+      alert('Giỏ hàng đang trống!');
+      return;
+    }
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowAuthModal(true);
+      return;
+    }
+    setShowConfirmModal(true);
+  };
+  
+  const handleConfirmOrder = async () => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowConfirmModal(false);
+      setShowAuthModal(true);
+      return;
+    }
+
+    setIsCheckingOut(true);
+    try {
+      const payload = {
+        items: items.map((item) => ({
+          productId: item.productId,
+          size: item.size,
+          topping: Array.isArray(item.topping) && item.topping.length > 0 ? item.topping : undefined,
+          qty: item.quantity,
+        })),
+      };
+
+      const res = await fetch('http://localhost:3001/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || 'Tạo đơn hàng thất bại');
+      }
+
+      setShowConfirmModal(false);
+      clearCart(); // Xóa sạch giỏ hàng trong Zustand
+      setSuccessOrderId(String(data.id));
+    } catch (err: any) {
+      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
 
   const itemCount = hydrated ? totalItems() : 0;
   const subtotal = hydrated ? totalPrice() : 0;
@@ -94,6 +177,11 @@ export default function Home() {
                 </span>
               )}
             </button>
+            <UserNav
+              currentUser={currentUser}
+              onOpenAuthModal={() => setShowAuthModal(true)}
+              onLogout={handleLogout}
+            />
           </div>
         </div>
       </header>
@@ -262,14 +350,34 @@ export default function Home() {
 
             <button
               type="button"
+              onClick={handleCheckoutClick}
               disabled={cartList.length === 0}
-              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50"
+              className="mt-6 w-full rounded-full bg-[#f6d49a] px-4 py-3 text-sm font-semibold text-stone-900 transition hover:bg-[#f3c56d] disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
             >
               Tiến hành thanh toán
             </button>
           </aside>
         </section>
       </main>
+      <AuthModal
+        isOpen={showAuthModal}
+        onClose={() => setShowAuthModal(false)}
+        onSuccess={(token, user) => {
+          setCurrentUser(user);
+        }}
+      />
+      <CheckoutConfirmModal
+        isOpen={showConfirmModal}
+        onClose={() => setShowConfirmModal(false)}
+        onConfirm={handleConfirmOrder}
+        items={cartList}
+        totalPrice={subtotal}
+        loading={isCheckingOut}
+      />
+      <OrderSuccessModal
+        orderId={successOrderId}
+        onClose={() => setSuccessOrderId(null)}
+      />
     </div>
   );
 }
