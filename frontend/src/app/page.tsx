@@ -15,7 +15,7 @@ interface BackendProduct {
   name: string;
   price: number;
   imageUrl?: string;
-  stock?: number;
+  stock: number;
 }
 
 const formatPrice = (value: number) =>
@@ -25,9 +25,19 @@ const formatPrice = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+async function fetchProducts(): Promise<BackendProduct[]> {
+  const response = await fetch("http://localhost:3001/products");
+  if (!response.ok) {
+    throw new Error("Lỗi khi tải danh sách sản phẩm");
+  }
+
+  return response.json();
+}
+
 export default function Home() {
   const [products, setProducts] = useState<BackendProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   const items = useCartStore((state) => state.items);
@@ -42,24 +52,28 @@ export default function Home() {
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
+
+  const loadProducts = async () => {
+    const data = await fetchProducts();
+    setProducts(data);
+    setProductsError(null);
+  };
+
   useEffect(() => {
     setHydrated(true);
   }, []);
 
   useEffect(() => {
-    fetch("http://localhost:3001/products")
-      .then((res) => {
-        if (!res.ok) throw new Error("Lỗi khi tải danh sách sản phẩm");
-        return res.json();
-      })
+    fetchProducts()
       .then((data) => {
         setProducts(data);
-        setLoading(false);
+        setProductsError(null);
       })
       .catch((err) => {
         console.error("Lỗi fetch products:", err);
-        setLoading(false);
-      });
+        setProductsError("Không thể tải thực đơn. Vui lòng thử tải lại trang.");
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -77,6 +91,7 @@ export default function Home() {
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('currentUser');
+    clearCart();
     setCurrentUser(null);
   };
 
@@ -94,7 +109,10 @@ export default function Home() {
     setShowConfirmModal(true);
   };
   
-  const handleConfirmOrder = async () => {
+  const handleConfirmOrder = async (
+    method: 'WALLET' | 'CARD',
+    simulateFail: boolean,
+  ) => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
       setShowConfirmModal(false);
@@ -104,7 +122,8 @@ export default function Home() {
 
     setIsCheckingOut(true);
     try {
-      const payload = {
+      // 1. Tạo đơn hàng (Trạng thái ban đầu: PENDING)
+      const orderPayload = {
         items: items.map((item) => ({
           productId: item.productId,
           size: item.size,
@@ -113,23 +132,69 @@ export default function Home() {
         })),
       };
 
-      const res = await fetch('http://localhost:3001/orders', {
+      const orderRes = await fetch('http://localhost:3001/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(orderPayload),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Tạo đơn hàng thất bại');
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
       }
 
+      const createdOrderId = String(orderData.id);
+
+      // 2. Thực hiện gọi API Mock Payment
+      const paymentRes = await fetch('http://localhost:3001/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          orderId: createdOrderId,
+          method: method,
+          simulateFail: simulateFail,
+        }),
+      });
+
+      const paymentData = await paymentRes.json();
+
+      if (!paymentRes.ok || !paymentData.success) {
+        if (!paymentRes.ok) {
+          try {
+            await loadProducts();
+          } catch (refreshError) {
+            console.error("Không thể cập nhật tồn kho mới:", refreshError);
+            setProductsError(
+              "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
+            );
+          }
+        }
+
+        // Trường hợp thanh toán thất bại (PAYMENT_FAILED)
+        setShowConfirmModal(false);
+        alert(`❌ Giao dịch thất bại: ${paymentData.message || 'Lỗi thanh toán'}. Mã đơn: #${createdOrderId.slice(0, 8)}`);
+        return;
+      }
+
+      // 3. Trường hợp thanh toán thành công (PAID)
+      try {
+        await loadProducts();
+      } catch (refreshError) {
+        console.error("Thanh toán thành công nhưng không tải lại được tồn kho:", refreshError);
+        setProductsError(
+          "Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.",
+        );
+      }
       setShowConfirmModal(false);
-      clearCart(); // Xóa sạch giỏ hàng trong Zustand
-      setSuccessOrderId(String(data.id));
+      clearCart();
+      setSuccessOrderId(createdOrderId);
     } catch (err: any) {
       alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
     } finally {
@@ -211,6 +276,14 @@ export default function Home() {
                 <p className="text-sm font-medium">Đang tải thực đơn đồ uống...</p>
               </div>
             )}
+            {productsError && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+              >
+                {productsError}
+              </p>
+            )}
 
             {/* 2. EMPTY STATE */}
             {!loading && products.length === 0 && (
@@ -249,14 +322,19 @@ export default function Home() {
                         Hương vị nguyên bản, chuẩn phong cách BrewLite.
                       </p>
 
-                      <div className="mt-auto flex items-center justify-between pt-4">
+                      <div className="mt-auto flex items-end justify-between pt-4">
                         <div>
                           <p className="text-[11px] tracking-[0.08em] text-stone-500">Giá</p>
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
+                          <p className={`mt-1 text-xs ${product.stock > 0 ? "text-emerald-700" : "font-semibold text-red-600"}`}>
+                            {product.stock > 0 ? `Còn ${product.stock}` : "Hết hàng"}
+                          </p>
                         </div>
 
                         <button
                           type="button"
+                          disabled={product.stock <= 0}
+                          aria-label={product.stock <= 0 ? `${product.name} hết hàng` : `Thêm ${product.name} vào giỏ`}
                           onClick={() =>
                             addItem({
                               productId: String(product.id),
@@ -266,7 +344,7 @@ export default function Home() {
                               quantity: 1,
                             })
                           }
-                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29] disabled:cursor-not-allowed disabled:bg-stone-300"
                         >
                           <Plus size={18} />
                         </button>
@@ -363,6 +441,7 @@ export default function Home() {
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onSuccess={(token, user) => {
+          clearCart();
           setCurrentUser(user);
         }}
       />
