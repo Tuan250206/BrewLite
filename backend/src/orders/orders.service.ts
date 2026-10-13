@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
+import { assertTransition } from './order-state-machine';
 
 const SIZE_MODIFIERS: Record<ProductSize, number> = {
   [ProductSize.S]: -5000,
@@ -80,6 +81,28 @@ export class OrdersService {
       where: { userId },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async cancel(userId: string, orderId: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+
+    if (order.userId !== userId) {
+      throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
+    }
+
+    // Kiểm tra chuyển trạng thái hợp lệ thông qua assertTransition
+    assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
+
+    return this.prisma.order.update({
+      where: { id: orderId },
+      data: { status: OrderStatus.CANCELLED },
     });
   }
 }

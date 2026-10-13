@@ -52,7 +52,8 @@ export default function Home() {
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
-
+  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  
   const loadProducts = async () => {
     const data = await fetchProducts();
     setProducts(data);
@@ -95,7 +96,7 @@ export default function Home() {
     setCurrentUser(null);
   };
 
-  const handleCheckoutClick = () => {
+  const handleCheckoutClick = async () => {
     if (cartList.length === 0) {
       alert('Giỏ hàng đang trống!');
       return;
@@ -106,23 +107,8 @@ export default function Home() {
       setShowAuthModal(true);
       return;
     }
-    setShowConfirmModal(true);
-  };
-  
-  const handleConfirmOrder = async (
-    method: 'WALLET' | 'CARD',
-    simulateFail: boolean,
-  ) => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      setShowConfirmModal(false);
-      setShowAuthModal(true);
-      return;
-    }
-
     setIsCheckingOut(true);
     try {
-      // 1. Tạo đơn hàng (Trạng thái ban đầu: PENDING)
       const orderPayload = {
         items: items.map((item) => ({
           productId: item.productId,
@@ -146,8 +132,34 @@ export default function Home() {
         throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
       }
 
-      const createdOrderId = String(orderData.id);
+      setPendingOrderId(String(orderData.id));
 
+      setShowConfirmModal(true);
+    } catch (err: any) {
+      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+    } finally {
+      setIsCheckingOut(false);
+    }
+  };
+  
+  const handleConfirmOrder = async (
+    method: 'WALLET' | 'CARD',
+    simulateFail: boolean,
+  ) => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowConfirmModal(false);
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (!pendingOrderId) {
+      alert('Không tìm thấy mã đơn hàng cần thanh toán!');
+      return;
+    }
+
+    setIsCheckingOut(true);
+    try {
       // 2. Thực hiện gọi API Mock Payment
       const paymentRes = await fetch('http://localhost:3001/payments', {
         method: 'POST',
@@ -157,7 +169,7 @@ export default function Home() {
           'Idempotency-Key': crypto.randomUUID(),
         },
         body: JSON.stringify({
-          orderId: createdOrderId,
+          orderId: pendingOrderId,
           method: method,
           simulateFail: simulateFail,
         }),
@@ -179,7 +191,7 @@ export default function Home() {
 
         // Trường hợp thanh toán thất bại (PAYMENT_FAILED)
         setShowConfirmModal(false);
-        alert(`❌ Giao dịch thất bại: ${paymentData.message || 'Lỗi thanh toán'}. Mã đơn: #${createdOrderId.slice(0, 8)}`);
+        alert(`❌ Giao dịch thất bại: ${paymentData.message || 'Lỗi thanh toán'}. Mã đơn: #${pendingOrderId.slice(0, 8)}`);
         return;
       }
 
@@ -194,7 +206,8 @@ export default function Home() {
       }
       setShowConfirmModal(false);
       clearCart();
-      setSuccessOrderId(createdOrderId);
+      setSuccessOrderId(pendingOrderId);
+      setPendingOrderId(null);
     } catch (err: any) {
       alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
     } finally {
@@ -211,6 +224,28 @@ export default function Home() {
       el.scrollIntoView({ behavior: "smooth" });
     }
   };
+  const handleCancelPendingOrder = async () => {
+    if (pendingOrderId) {
+      try {
+        const token = localStorage.getItem('accessToken');
+        if (token) {
+          await fetch(`http://localhost:3001/orders/${pendingOrderId}/cancel`, {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          });
+        }
+      } catch (err) {
+        console.error('Lỗi khi hủy đơn hàng chờ:', err);
+      } finally {
+        // Đặt lại state sau khi hủy
+        setPendingOrderId(null);
+      }
+    }
+    setShowConfirmModal(false);
+  };
+
 
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
@@ -384,32 +419,58 @@ export default function Home() {
                         {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
                       </p>
                       <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Giảm số lượng ${item.name}`}
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <span className="min-w-5 text-center text-sm">{item.quantity}</span>
-                        <button
-                          type="button"
-                          aria-label={`Tăng số lượng ${item.name}`}
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-                        >
-                          <Plus size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Xóa ${item.name}`}
-                          onClick={() => removeItem(item.id)}
-                          className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
+                      {/* Nút Giảm (-) */}
+                      <button
+                        type="button"
+                        aria-label={`Giảm số lượng ${item.name}`}
+                        onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 select-none active:scale-95"
+                      >
+                        <Minus size={12} />
+                      </button>
+
+                      {/* Ô số ở giữa: vừa hiển thị, vừa click vào nhập số được ngay */}
+                      <input
+                        type="number"
+                        min={1}
+                        value={item.quantity === 0 ? '' : item.quantity}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          if (isNaN(val) || val <= 0) {
+                            updateQuantity(item.id, 0); // Cho phép xóa trắng để gõ số mới
+                          } else {
+                            updateQuantity(item.id, val);
+                          }
+                        }}
+                        onBlur={() => {
+                          // Khi click ra ngoài mà lỡ để trống hoặc 0 thì tự phục hồi về 1
+                          if (!item.quantity || item.quantity < 1) {
+                            updateQuantity(item.id, 1);
+                          }
+                        }}
+                        className="w-10 rounded border border-white/20 bg-white/10 py-0.5 text-center text-sm font-semibold text-white outline-none focus:border-[#f6d49a] focus:ring-1 focus:ring-[#f6d49a] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+
+                      {/* Nút Tăng (+) */}
+                      <button
+                        type="button"
+                        aria-label={`Tăng số lượng ${item.name}`}
+                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 select-none active:scale-95"
+                      >
+                        <Plus size={12} />
+                      </button>
+
+                      {/* Nút Xóa */}
+                      <button
+                        type="button"
+                        aria-label={`Xóa ${item.name}`}
+                        onClick={() => removeItem(item.id)}
+                        className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                     </div>
                     <p className="shrink-0 font-semibold text-[#f6d49a]">
                       {formatPrice(item.quantity * item.unitPrice)}
@@ -456,6 +517,14 @@ export default function Home() {
       <OrderSuccessModal
         orderId={successOrderId}
         onClose={() => setSuccessOrderId(null)}
+      />
+      <CheckoutConfirmModal
+        isOpen={showConfirmModal}
+        onClose={handleCancelPendingOrder} // <-- Đổi từ () => setShowConfirmModal(false) thành hàm này
+        onConfirm={handleConfirmOrder}
+        items={cartList}
+        totalPrice={subtotal}
+        loading={isCheckingOut}
       />
     </div>
   );

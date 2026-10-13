@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { Request } from 'express';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
@@ -27,4 +27,13 @@ export class OrdersController {
   findMine(@Req() request: AuthenticatedRequest) {
     return this.ordersService.findMine(request.user.userId);
   }
+
+  @Patch(':id/cancel')
+    @ApiOperation({ summary: 'Cancel an order' })
+    cancel(
+      @Req() request: AuthenticatedRequest,
+      @Param('id') orderId: string,
+    ) {
+      return this.ordersService.cancel(request.user.userId, orderId);
+    }
 }
