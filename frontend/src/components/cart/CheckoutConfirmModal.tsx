@@ -21,7 +21,7 @@ export default function CheckoutConfirmModal({
   totalPrice,
   loading,
 }: CheckoutConfirmModalProps) {
-  const [selectedMethod, setSelectedMethod] = useState<'WALLET' | 'CARD'>('WALLET');
+  const [selectedMethod, setSelectedMethod] = useState<'WALLET' | 'CARD' | null>(null);
   const [simulateFail, setSimulateFail] = useState(false);
 
   if (!isOpen) return null;
@@ -103,17 +103,16 @@ export default function CheckoutConfirmModal({
           </div>
         </div>
 
-        {/* Tùy chọn test lỗi mô phỏng (dành cho kiểm thử) */}
-        <div className="flex items-center gap-2 p-2.5 bg-stone-50 border border-stone-200 rounded-xl mb-4">
+        <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5 mb-4">
           <input
             id="fail-check"
             type="checkbox"
             checked={simulateFail}
-            onChange={(e) => setSimulateFail(e.target.checked)}
-            className="rounded border-stone-300 text-amber-600 focus:ring-amber-500 w-4 h-4"
+            onChange={(event) => setSimulateFail(event.target.checked)}
+            className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
           />
-          <label htmlFor="fail-check" className="text-xs text-stone-600 cursor-pointer">
-            Mô phỏng thanh toán thất bại (Kiểm thử `PAYMENT_FAILED`)
+          <label htmlFor="fail-check" className="cursor-pointer text-xs text-stone-600">
+            Mô phỏng thanh toán thất bại (kiểm thử PAYMENT_FAILED)
           </label>
         </div>
 
@@ -137,8 +136,8 @@ export default function CheckoutConfirmModal({
           </button>
           <button
             type="button"
-            onClick={() => onConfirm(selectedMethod, simulateFail)}
-            disabled={loading}
+            onClick={() => selectedMethod && onConfirm(selectedMethod, simulateFail)}
+            disabled={loading || !selectedMethod}
             className="flex-1 py-2.5 rounded-xl bg-[#1b120d] text-white font-semibold text-xs hover:bg-[#2a1b12] shadow transition active:scale-[0.99] flex items-center justify-center gap-1.5 disabled:opacity-50"
           >
             <CheckCircle className="w-4 h-4 text-emerald-400" />

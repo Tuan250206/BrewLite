@@ -9,6 +9,8 @@ import UserNav from "@/components/layout/UserNav";
 import AuthModal from "@/components/auth/AuthModal";
 import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
 import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
+import OutOfStockModal from '@/components/cart/OutOfStockModal';
+import PaymentFailedModal from '@/components/cart/PaymentFailedModal';
 
 interface BackendProduct {
   id: string | number;
@@ -49,6 +51,10 @@ export default function Home() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [outOfStockMessage, setOutOfStockMessage] = useState<string | null>(null);
+  const [paymentFailedOrderId, setPaymentFailedOrderId] = useState<string | null>(null);
+  const [isUpdatingFailedOrder, setIsUpdatingFailedOrder] = useState(false);
+  const [checkoutModalKey, setCheckoutModalKey] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
@@ -88,7 +94,7 @@ export default function Home() {
       }
     }
   }, []);
-  
+
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('currentUser');
@@ -109,6 +115,7 @@ export default function Home() {
     }
     setIsCheckingOut(true);
     try {
+      // 1. Tạo đơn hàng (Trạng thái ban đầu: PENDING)
       const orderPayload = {
         items: items.map((item) => ({
           productId: item.productId,
@@ -171,7 +178,7 @@ export default function Home() {
         body: JSON.stringify({
           orderId: pendingOrderId,
           method: method,
-          simulateFail: simulateFail,
+          simulateFail,
         }),
       });
 
@@ -191,7 +198,28 @@ export default function Home() {
 
         // Trường hợp thanh toán thất bại (PAYMENT_FAILED)
         setShowConfirmModal(false);
-        alert(`❌ Giao dịch thất bại: ${paymentData.message || 'Lỗi thanh toán'}. Mã đơn: #${pendingOrderId.slice(0, 8)}`);
+        const paymentMessage = Array.isArray(paymentData.message)
+          ? paymentData.message.join(', ')
+          : String(paymentData.message || 'Lỗi thanh toán');
+        if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(paymentMessage)) {
+          setPendingOrderId(null);
+          setOutOfStockMessage(paymentMessage);
+          try {
+            await loadProducts();
+          } catch (refreshError) {
+            console.error("Không thể cập nhật tồn kho mới:", refreshError);
+            setProductsError(
+              "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
+            );
+          }
+          return;
+        }
+        if (!paymentRes.ok) {
+          alert(`Không thể gửi yêu cầu thanh toán: ${paymentMessage}`);
+          return;
+        }
+        setPaymentFailedOrderId(pendingOrderId);
+        setPendingOrderId(null);
         return;
       }
 
@@ -209,9 +237,73 @@ export default function Home() {
       setSuccessOrderId(pendingOrderId);
       setPendingOrderId(null);
     } catch (err: any) {
-      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+      const message = Array.isArray(err.message)
+        ? err.message.join(', ')
+        : String(err.message ?? '');
+      if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
+        setShowConfirmModal(false);
+        setPendingOrderId(null);
+        setOutOfStockMessage(message);
+        try {
+          await loadProducts();
+        } catch (refreshError) {
+          console.error("Không thể cập nhật tồn kho mới:", refreshError);
+          setProductsError(
+            "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
+          );
+        }
+      } else {
+        alert(message || 'Đã xảy ra lỗi khi đặt hàng.');
+      }
     } finally {
       setIsCheckingOut(false);
+    }
+  };
+
+  const updateFailedOrder = async (action: 'retry-payment' | 'cancel') => {
+    if (!paymentFailedOrderId) return;
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setPaymentFailedOrderId(null);
+      setShowAuthModal(true);
+      return;
+    }
+
+    setIsUpdatingFailedOrder(true);
+    try {
+      const response = await fetch(
+        `http://localhost:3001/orders/${paymentFailedOrderId}/${action}`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        const message = Array.isArray(data.message)
+          ? data.message.join(', ')
+          : String(data.message || 'Không thể cập nhật trạng thái đơn hàng');
+        throw new Error(message);
+      }
+
+      if (action === 'retry-payment') {
+        setPendingOrderId(paymentFailedOrderId);
+        setCheckoutModalKey((key) => key + 1);
+        setPaymentFailedOrderId(null);
+        setShowConfirmModal(true);
+      } else {
+        setPendingOrderId(null);
+        setPaymentFailedOrderId(null);
+      }
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : 'Không thể cập nhật trạng thái đơn hàng.',
+      );
+    } finally {
+      setIsUpdatingFailedOrder(false);
     }
   };
 
@@ -506,25 +598,29 @@ export default function Home() {
           setCurrentUser(user);
         }}
       />
-      <CheckoutConfirmModal
-        isOpen={showConfirmModal}
-        onClose={() => setShowConfirmModal(false)}
-        onConfirm={handleConfirmOrder}
-        items={cartList}
-        totalPrice={subtotal}
-        loading={isCheckingOut}
-      />
       <OrderSuccessModal
         orderId={successOrderId}
         onClose={() => setSuccessOrderId(null)}
       />
       <CheckoutConfirmModal
+        key={checkoutModalKey}
         isOpen={showConfirmModal}
-        onClose={handleCancelPendingOrder} // <-- Đổi từ () => setShowConfirmModal(false) thành hàm này
+        onClose={handleCancelPendingOrder}
         onConfirm={handleConfirmOrder}
         items={cartList}
         totalPrice={subtotal}
         loading={isCheckingOut}
+      />
+      <OutOfStockModal
+        isOpen={outOfStockMessage !== null}
+        message={outOfStockMessage ?? ''}
+        onClose={() => setOutOfStockMessage(null)}
+      />
+      <PaymentFailedModal
+        orderId={paymentFailedOrderId}
+        loading={isUpdatingFailedOrder}
+        onRetry={() => updateFailedOrder('retry-payment')}
+        onCancel={() => updateFailedOrder('cancel')}
       />
     </div>
   );
