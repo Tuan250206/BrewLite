@@ -35,7 +35,7 @@ export default function PaymentFailedModal({
           Thanh toán thất bại
         </h2>
         <p className="mt-2 text-sm leading-relaxed text-stone-600">
-          Đơn hàng chưa được thanh toán. Giao dịch bị từ chối. Vui lòng thử lại hoặc hủy đơn hàng.
+          Giao dịch không thành công. Vui lòng thử lại hoặc hủy đơn hàng.
         </p>
         <p className="mt-3 text-xs text-stone-500">
           Mã đơn: <span className="font-mono font-semibold">{orderId}</span>

@@ -1,0 +1,406 @@
+import { Test, TestingModule } from '@nestjs/testing';
+import { PaymentStatus } from '@prisma/client';
+import { InventoryService } from '../inventory/inventory.service';
+import { PrismaService } from '../prisma.service';
+import { OrderStatus } from '../orders/order-status.enum';
+import { CreatePaymentDto } from './dto/create-payment.dto';
+import { MockPaymentGatewayService } from './mock-payment-gateway.service';
+import { PaymentsService } from './payments.service';
+
+describe('PaymentsService', () => {
+  let paymentsService: PaymentsService;
+
+  const transaction = {
+    payment: {
+      findUnique: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    order: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  };
+  const prisma = {
+    $transaction: jest.fn(),
+    payment: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+      findFirst: jest.fn(),
+    },
+    order: {
+      findFirst: jest.fn(),
+    },
+  };
+  const gateway = {
+    initializePayment: jest.fn(),
+    createQrCode: jest.fn(),
+    createConfirmationEmail: jest.fn(),
+    hashConfirmationToken: jest.fn(),
+    sendPaymentWebhook: jest.fn(),
+    verifyWebhookSignature: jest.fn(),
+  };
+  const inventory = {
+    reserveStockInTransaction: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        PaymentsService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: MockPaymentGatewayService, useValue: gateway },
+        { provide: InventoryService, useValue: inventory },
+      ],
+    }).compile();
+
+    paymentsService = module.get<PaymentsService>(PaymentsService);
+    jest.clearAllMocks();
+    prisma.$transaction.mockImplementation(
+      (callback: (tx: typeof transaction) => Promise<unknown>) =>
+        callback(transaction),
+    );
+  });
+
+  it('creates a pending payment request through the gateway', async () => {
+    const order = { id: 'order-1', total: 12500 };
+    const email = { email: 'customer@gmail.com' };
+    const payment = { id: 'payment-1' };
+    const gatewaySession = {
+      transactionId: 'gateway-tx-1',
+      paymentUrl: 'http://localhost:3000/mock-gateway?transactionId=gateway-tx-1',
+      qrCodeDataUrl: 'data:image/png;base64,qr',
+    };
+    const dto: CreatePaymentDto = {
+      orderId: order.id,
+      method: 'WALLET',
+    };
+    const mockEmail = {
+      tokenHash: 'hashed-token',
+      expiresAt: new Date(Date.now() + 60000),
+      testAccount: 'demo-account@brewlite.test',
+      testCredentialHash: 'hashed-credential',
+      email: {
+        to: email.email,
+        confirmationUrl: 'http://localhost/confirm',
+        method: dto.method,
+      },
+    };
+    transaction.payment.findUnique.mockResolvedValue(null);
+    transaction.order.findFirst.mockResolvedValue({ ...order, user: email });
+    transaction.payment.create.mockResolvedValue(payment);
+    gateway.initializePayment.mockResolvedValue(gatewaySession);
+    gateway.createConfirmationEmail.mockReturnValue(mockEmail);
+
+    await expect(
+      paymentsService.processPayment('user-1', dto, 'key-1'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PENDING,
+      amount: 12500,
+      orderId: order.id,
+      paymentId: payment.id,
+      gateway: gatewaySession,
+      mockEmail: mockEmail.email,
+    });
+    expect(gateway.initializePayment).toHaveBeenCalledWith({
+      orderId: order.id,
+      amount: order.total,
+      method: dto.method,
+    });
+    expect(gateway.createConfirmationEmail).toHaveBeenCalledWith({
+      customerEmail: email.email,
+      orderId: order.id,
+      amount: order.total,
+      transactionId: gatewaySession.transactionId,
+      method: dto.method,
+    });
+    expect(transaction.payment.update).toHaveBeenCalledWith({
+      where: { id: payment.id },
+      data: {
+        providerTransactionId: gatewaySession.transactionId,
+        gatewayPaymentUrl: gatewaySession.paymentUrl,
+        confirmationTokenHash: mockEmail.tokenHash,
+        expiresAt: mockEmail.expiresAt,
+        testAccount: mockEmail.testAccount,
+        testCredentialHash: mockEmail.testCredentialHash,
+      },
+    });
+  });
+
+  it('immediately reports PAYMENT_FAILED when failure simulation is selected', async () => {
+    const order = { id: 'order-fail', total: 12500 };
+    const gatewaySession = {
+      transactionId: 'gateway-tx-fail',
+      paymentUrl: 'http://localhost:3000/mock-gateway',
+      qrCodeDataUrl: 'data:image/png;base64,qr',
+    };
+    const mockEmail = {
+      tokenHash: 'hashed-token',
+      expiresAt: new Date(Date.now() + 60000),
+      testAccount: 'demo-account@brewlite.test',
+      testCredentialHash: 'hashed-credential',
+      email: {
+        to: 'customer@gmail.com',
+        confirmationUrl: 'http://localhost/mock-gateway?token=raw-token',
+        method: 'WALLET',
+      },
+    };
+    transaction.payment.findUnique.mockResolvedValue(null);
+    transaction.order.findFirst.mockResolvedValue({
+      ...order,
+      user: { email: 'customer@gmail.com' },
+    });
+    transaction.payment.create.mockResolvedValue({ id: 'payment-fail' });
+    gateway.initializePayment.mockResolvedValue(gatewaySession);
+    gateway.createConfirmationEmail.mockReturnValue(mockEmail);
+    gateway.hashConfirmationToken.mockReturnValue('hashed-token');
+    prisma.payment.findFirst.mockResolvedValue({
+      status: PaymentStatus.PENDING,
+      amount: order.total,
+      providerTransactionId: gatewaySession.transactionId,
+      expiresAt: mockEmail.expiresAt,
+    });
+    gateway.sendPaymentWebhook.mockResolvedValue({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+      orderId: order.id,
+      message: 'Webhook thông báo thanh toán thất bại',
+    });
+
+    await expect(
+      paymentsService.processPayment(
+        'user-1',
+        {
+          orderId: order.id,
+          method: 'WALLET',
+          simulateFail: true,
+        },
+        'fail-key',
+      ),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+      orderId: order.id,
+    });
+    expect(gateway.sendPaymentWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transactionId: gatewaySession.transactionId,
+        amount: order.total,
+        status: PaymentStatus.PAYMENT_FAILED,
+      }),
+    );
+  });
+
+  it('reuses the existing gateway session for an idempotent retry', async () => {
+    const payment = {
+      id: 'payment-1',
+      orderId: 'order-1',
+      method: 'WALLET',
+      status: PaymentStatus.PENDING,
+      amount: 12500,
+      providerTransactionId: 'gateway-tx-1',
+      gatewayPaymentUrl:
+        'http://localhost:3000/mock-gateway?transactionId=gateway-tx-1',
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        user: { email: 'customer@gmail.com' },
+      },
+    };
+    const dto: CreatePaymentDto = { orderId: 'order-1', method: 'WALLET' };
+    gateway.createConfirmationEmail.mockReturnValue({
+      tokenHash: 'refreshed-token',
+      expiresAt: new Date(Date.now() + 60000),
+      testAccount: 'demo@brewlite.test',
+      testCredentialHash: 'credential-hash',
+      email: {
+        to: 'customer@gmail.com',
+        confirmationUrl: 'http://localhost',
+        method: 'WALLET',
+      },
+    });
+    transaction.payment.findUnique.mockResolvedValue(payment);
+    gateway.createQrCode.mockResolvedValue('data:image/png;base64,qr');
+    prisma.payment.update.mockResolvedValue({});
+
+    await expect(
+      paymentsService.processPayment('user-1', dto, 'key-1'),
+    ).resolves.toMatchObject({
+      paymentId: payment.id,
+      gateway: {
+        transactionId: payment.providerTransactionId,
+        paymentUrl: payment.gatewayPaymentUrl,
+        qrCodeDataUrl: 'data:image/png;base64,qr',
+      },
+      mockEmail: {
+        to: 'customer@gmail.com',
+        confirmationUrl: 'http://localhost',
+      },
+    });
+    expect(gateway.initializePayment).not.toHaveBeenCalled();
+  });
+
+  it('asks the mock gateway to send a signed payment webhook after confirmation', async () => {
+    gateway.hashConfirmationToken.mockReturnValue('hashed-token');
+    prisma.payment.findFirst.mockResolvedValue({
+      status: PaymentStatus.PENDING,
+      amount: 12500,
+      providerTransactionId: 'gateway-tx-1',
+      expiresAt: new Date(Date.now() + 60000),
+    });
+    gateway.sendPaymentWebhook.mockResolvedValue({
+      success: true,
+      status: PaymentStatus.PAID,
+      orderId: 'order-1',
+    });
+
+    await expect(
+      paymentsService.requestGatewayConfirmation('raw-token'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAID,
+      orderId: 'order-1',
+    });
+    expect(gateway.sendPaymentWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transactionId: 'gateway-tx-1',
+        amount: 12500,
+        status: PaymentStatus.PAID,
+      }),
+    );
+    expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('asks the mock gateway to report a failed payment when declined', async () => {
+    gateway.hashConfirmationToken.mockReturnValue('hashed-token');
+    prisma.payment.findFirst.mockResolvedValue({
+      status: PaymentStatus.PENDING,
+      amount: 12500,
+      providerTransactionId: 'gateway-tx-1',
+      expiresAt: new Date(Date.now() + 60000),
+      order: { id: 'order-1' },
+    });
+    gateway.sendPaymentWebhook.mockResolvedValue({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+      orderId: 'order-1',
+    });
+
+    await expect(
+      paymentsService.requestGatewayConfirmation(
+        'raw-token',
+        PaymentStatus.PAYMENT_FAILED,
+      ),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+      orderId: 'order-1',
+    });
+    expect(gateway.sendPaymentWebhook).toHaveBeenCalledWith(
+      expect.objectContaining({
+        transactionId: 'gateway-tx-1',
+        amount: 12500,
+        status: PaymentStatus.PAYMENT_FAILED,
+      }),
+    );
+  });
+
+  it('returns the latest payment status only for the owning user', async () => {
+    prisma.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      payments: [{ status: PaymentStatus.PAID }],
+    });
+
+    await expect(
+      paymentsService.getOrderPaymentStatus('user-1', 'order-1'),
+    ).resolves.toEqual({
+      orderId: 'order-1',
+      orderStatus: OrderStatus.PENDING,
+      paymentStatus: PaymentStatus.PAID,
+    });
+    expect(prisma.order.findFirst).toHaveBeenCalledWith({
+      where: { id: 'order-1', userId: 'user-1' },
+      select: {
+        id: true,
+        status: true,
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { status: true },
+        },
+      },
+    });
+  });
+
+  it('does not expose payment status for an order owned by another user', async () => {
+    prisma.order.findFirst.mockResolvedValue(null);
+
+    await expect(
+      paymentsService.getOrderPaymentStatus('user-2', 'order-1'),
+    ).rejects.toThrow('Không tìm thấy đơn hàng');
+  });
+
+  it('updates payment and order only after a valid signed webhook', async () => {
+    const webhook = {
+      eventId: '8d44c7ee-2562-4c31-915d-2b87c34f3916',
+      transactionId: 'gateway-tx-1',
+      amount: 12500,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 12500,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        status: OrderStatus.PENDING,
+        items: [{ productId: 'product-1', qty: 2 }],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAID,
+      orderId: 'order-1',
+    });
+    expect(inventory.reserveStockInTransaction).toHaveBeenCalledWith(
+      transaction,
+      [{ productId: 'product-1', qty: 2 }],
+    );
+    expect(transaction.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: 'payment-1', status: PaymentStatus.PENDING },
+      data: { status: PaymentStatus.PAID },
+    });
+    expect(transaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PENDING },
+      data: { status: OrderStatus.PAID },
+    });
+  });
+
+  it('rejects unsigned webhook requests', async () => {
+    gateway.verifyWebhookSignature.mockReturnValue(false);
+    await expect(
+      paymentsService.handleGatewayWebhook(
+        {
+          eventId: '8d44c7ee-2562-4c31-915d-2b87c34f3916',
+          transactionId: 'gateway-tx-1',
+          amount: 12500,
+          status: 'PAID',
+          occurredAt: new Date().toISOString(),
+        },
+        'invalid-signature',
+      ),
+    ).rejects.toThrow('Chữ ký webhook không hợp lệ');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+});

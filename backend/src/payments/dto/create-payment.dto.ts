@@ -1,4 +1,10 @@
-import { IsNotEmpty, IsString, IsIn, IsOptional, IsBoolean } from 'class-validator';
+import {
+  IsBoolean,
+  IsIn,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+} from 'class-validator';
 
 export class CreatePaymentDto {
   @IsNotEmpty({ message: 'Mã đơn hàng không được để trống' })
@@ -13,5 +19,5 @@ export class CreatePaymentDto {
 
   @IsOptional()
   @IsBoolean()
-  simulateFail?: boolean; // Cờ dùng để kiểm thử trường hợp thanh toán thất bại
+  simulateFail?: boolean;
 }

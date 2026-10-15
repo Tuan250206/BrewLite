@@ -65,7 +65,7 @@ export default function CheckoutConfirmModal({
           ))}
         </div>
 
-        {/* Lựa chọn phương thức thanh toán không tiền mặt */}
+        {/* Lựa chọn phương thức thanh toán */}
         <div className="space-y-2 mb-4">
           <label className="block text-xs font-semibold text-stone-700">Chọn phương thức thanh toán:</label>
           <div className="grid grid-cols-2 gap-2">
@@ -103,18 +103,18 @@ export default function CheckoutConfirmModal({
           </div>
         </div>
 
-        <div className="flex items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5 mb-4">
+        <label className="mb-4 flex cursor-pointer items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5">
           <input
-            id="fail-check"
             type="checkbox"
             checked={simulateFail}
             onChange={(event) => setSimulateFail(event.target.checked)}
+            disabled={loading}
             className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
           />
-          <label htmlFor="fail-check" className="cursor-pointer text-xs text-stone-600">
+          <span className="text-xs text-stone-600">
             Mô phỏng thanh toán thất bại (kiểm thử PAYMENT_FAILED)
-          </label>
-        </div>
+          </span>
+        </label>
 
         {/* Tổng tiền */}
         <div className="flex justify-between items-center mb-5 px-1">

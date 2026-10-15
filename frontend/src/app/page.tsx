@@ -11,6 +11,7 @@ import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
 import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
 import OutOfStockModal from '@/components/cart/OutOfStockModal';
 import PaymentFailedModal from '@/components/cart/PaymentFailedModal';
+import PaymentQrModal from '@/components/cart/PaymentQrModal';
 
 interface BackendProduct {
   id: string | number;
@@ -18,6 +19,29 @@ interface BackendProduct {
   price: number;
   imageUrl?: string;
   stock: number;
+}
+
+interface PaymentGatewaySession {
+  orderId: string;
+  name: string;
+  transactionId: string;
+  paymentUrl: string;
+  qrCodeDataUrl: string;
+  mockEmail: MockPaymentEmail | null;
+}
+
+interface MockPaymentEmail {
+  to: string;
+  from: string;
+  subject: string;
+  orderId: string;
+  transactionId: string;
+  amount: number;
+  method: string;
+  testAccount: string;
+  testCredential: string;
+  confirmationUrl: string;
+  expiresAt: string;
 }
 
 const formatPrice = (value: number) =>
@@ -59,6 +83,7 @@ export default function Home() {
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [paymentGatewaySession, setPaymentGatewaySession] = useState<PaymentGatewaySession | null>(null);
   
   const loadProducts = async () => {
     const data = await fetchProducts();
@@ -139,6 +164,7 @@ export default function Home() {
         throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
       }
 
+      setCheckoutModalKey((key) => key + 1);
       setPendingOrderId(String(orderData.id));
 
       setShowConfirmModal(true);
@@ -167,7 +193,7 @@ export default function Home() {
 
     setIsCheckingOut(true);
     try {
-      // 2. Thực hiện gọi API Mock Payment
+      // 2. Gửi yêu cầu khởi tạo thanh toán sang cổng thanh toán thử nghiệm.
       const paymentRes = await fetch('http://localhost:3001/payments', {
         method: 'POST',
         headers: {
@@ -185,57 +211,27 @@ export default function Home() {
       const paymentData = await paymentRes.json();
 
       if (!paymentRes.ok || !paymentData.success) {
-        if (!paymentRes.ok) {
-          try {
-            await loadProducts();
-          } catch (refreshError) {
-            console.error("Không thể cập nhật tồn kho mới:", refreshError);
-            setProductsError(
-              "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
-            );
-          }
-        }
-
-        // Trường hợp thanh toán thất bại (PAYMENT_FAILED)
-        setShowConfirmModal(false);
         const paymentMessage = Array.isArray(paymentData.message)
           ? paymentData.message.join(', ')
-          : String(paymentData.message || 'Lỗi thanh toán');
-        if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(paymentMessage)) {
-          setPendingOrderId(null);
-          setOutOfStockMessage(paymentMessage);
-          try {
-            await loadProducts();
-          } catch (refreshError) {
-            console.error("Không thể cập nhật tồn kho mới:", refreshError);
-            setProductsError(
-              "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
-            );
-          }
-          return;
-        }
-        if (!paymentRes.ok) {
-          alert(`Không thể gửi yêu cầu thanh toán: ${paymentMessage}`);
-          return;
-        }
-        setPaymentFailedOrderId(pendingOrderId);
-        setPendingOrderId(null);
-        return;
+          : String(paymentData.message || 'Không thể khởi tạo thanh toán');
+        throw new Error(paymentMessage);
       }
 
-      // 3. Trường hợp thanh toán thành công (PAID)
-      try {
-        await loadProducts();
-      } catch (refreshError) {
-        console.error("Thanh toán thành công nhưng không tải lại được tồn kho:", refreshError);
-        setProductsError(
-          "Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.",
-        );
-      }
       setShowConfirmModal(false);
-      clearCart();
-      setSuccessOrderId(pendingOrderId);
-      setPendingOrderId(null);
+      if (paymentData.status === 'PAYMENT_FAILED') {
+        setPendingOrderId(null);
+        setPaymentFailedOrderId(pendingOrderId);
+        return;
+      }
+      if (!paymentData.gateway) {
+        throw new Error('Cổng thanh toán chưa trả về thông tin giao dịch');
+      }
+
+      setPaymentGatewaySession({
+        ...paymentData.gateway,
+        orderId: pendingOrderId,
+        mockEmail: paymentData.mockEmail,
+      });
     } catch (err: any) {
       const message = Array.isArray(err.message)
         ? err.message.join(', ')
@@ -252,9 +248,7 @@ export default function Home() {
             "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
           );
         }
-      } else {
-        alert(message || 'Đã xảy ra lỗi khi đặt hàng.');
-      }
+      } else alert(message || 'Đã xảy ra lỗi khi khởi tạo thanh toán.');
     } finally {
       setIsCheckingOut(false);
     }
@@ -336,6 +330,11 @@ export default function Home() {
       }
     }
     setShowConfirmModal(false);
+  };
+
+  const handleClosePaymentQr = () => {
+    setPaymentGatewaySession(null);
+    void handleCancelPendingOrder();
   };
 
 
@@ -621,6 +620,40 @@ export default function Home() {
         loading={isUpdatingFailedOrder}
         onRetry={() => updateFailedOrder('retry-payment')}
         onCancel={() => updateFailedOrder('cancel')}
+      />
+      <PaymentQrModal
+        key={paymentGatewaySession?.transactionId ?? 'no-payment-session'}
+        session={paymentGatewaySession}
+        onClose={handleClosePaymentQr}
+        onConfirmed={(orderId) => {
+          clearCart();
+          setPendingOrderId(null);
+          setPaymentGatewaySession(null);
+          setSuccessOrderId(orderId);
+          void loadProducts().catch((refreshError) => {
+            console.error(
+              'Thanh toán thành công nhưng không tải lại được tồn kho:',
+              refreshError,
+            );
+            setProductsError(
+              'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
+            );
+          });
+        }}
+        onFailed={(orderId) => {
+          setPendingOrderId(null);
+          setPaymentGatewaySession(null);
+          setPaymentFailedOrderId(orderId);
+          void loadProducts().catch((refreshError) => {
+            console.error(
+              'Không thể cập nhật tồn kho sau khi thanh toán thất bại:',
+              refreshError,
+            );
+            setProductsError(
+              'Không thể cập nhật tồn kho. Vui lòng tải lại trang.',
+            );
+          });
+        }}
       />
     </div>
   );

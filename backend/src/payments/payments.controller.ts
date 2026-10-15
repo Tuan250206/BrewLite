@@ -2,7 +2,9 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Headers,
+  Param,
   Post,
   Req,
   UseGuards,
@@ -10,6 +12,7 @@ import {
 import { Request } from 'express';
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
+import { PaymentWebhookDto } from './dto/payment-webhook.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 type AuthenticatedRequest = Request & {
@@ -36,5 +39,30 @@ export class PaymentsController {
       dto,
       idempotencyKey.trim(),
     );
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Get('orders/:orderId/status')
+  getOrderPaymentStatus(
+    @Req() request: AuthenticatedRequest,
+    @Param('orderId') orderId: string,
+  ) {
+    return this.paymentsService.getOrderPaymentStatus(
+      request.user.userId,
+      orderId,
+    );
+  }
+
+  @Post('gateway-confirm/:token')
+  confirmAtMockGateway(@Param('token') token: string) {
+    return this.paymentsService.requestGatewayConfirmation(token);
+  }
+
+  @Post('webhook')
+  receiveGatewayWebhook(
+    @Body() payload: PaymentWebhookDto,
+    @Headers('x-mock-gateway-signature') signature?: string,
+  ) {
+    return this.paymentsService.handleGatewayWebhook(payload, signature ?? '');
   }
 }
