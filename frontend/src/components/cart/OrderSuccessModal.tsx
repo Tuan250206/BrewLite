@@ -31,6 +31,9 @@ export default function OrderSuccessModal({ orderId, onClose }: OrderSuccessModa
         <p className="mt-1 text-xs text-stone-500 leading-relaxed">
           Quán đã nhận đơn hàng và đang chuẩn bị đồ uống cho bạn.
         </p>
+        <span className="mt-3 inline-flex rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold tracking-wide text-emerald-700">
+          PAID
+        </span>
 
         {/* Khối hiển thị mã đơn + nút sao chép */}
         <div className="my-5 rounded-xl bg-stone-50 p-3.5 border border-stone-200 flex items-center justify-between">

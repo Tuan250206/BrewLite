@@ -158,10 +158,22 @@ Các model chính hiện có:
 | POST   | `/auth/register` | Đăng ký tài khoản                    |
 | POST   | `/auth/login`    | Đăng nhập và nhận JWT                |
 | POST   | `/orders`        | Tạo đơn hàng ở trạng thái `PENDING`  |
-| POST   | `/payments`      | Thanh toán, hỗ trợ `Idempotency-Key` |
+| POST   | `/payments`      | Khởi tạo giao dịch mock và email xác nhận |
+| `POST /payments/gateway-confirm/:token` | Bên B tiếp nhận xác nhận từ khách |
+| `POST /payments/webhook` | Bên A nhận callback có chữ ký từ Bên B |
 | GET    | `/orders/me`     | Xem lịch sử đơn của người dùng       |
 
-Lưu ý: tại thời điểm viết README, một số endpoint trên vẫn đang trong kế hoạch triển khai.
+Email mock chỉ hiển thị trong ứng dụng, không gửi ra Gmail thật. Link đưa khách
+đến trang cổng thanh toán B; tại đó khách chủ động bấm xác nhận. Link có thời
+hạn 15 phút. Bên B gửi webhook ký HMAC đến Bên A; Bên A kiểm tra chữ ký, mã
+giao dịch và số tiền trước khi cập nhật payment/order. Khi thành công, tồn kho
+được giữ trong cùng transaction. Trong production cần cấu hình
+`MOCK_GATEWAY_WEBHOOK_SECRET` và `PAYMENT_WEBHOOK_URL`.
+
+Để kiểm thử nhánh thất bại, chọn checkbox **Mô phỏng thanh toán thất bại** bên
+dưới phương thức thanh toán. Ngay khi khách bấm **Thanh toán ngay**, cổng B gửi
+webhook `PAYMENT_FAILED` về Bên A và ứng dụng mở modal thất bại. Trong modal,
+**Thử lại** chuyển đơn về `PENDING`; **Hủy đơn** chuyển đơn về `CANCELLED`.
 
 ## Trạng thái đơn hàng
 

@@ -39,3 +39,21 @@ export class OrdersController {
     return this.ordersService.updateStatus(request.user.userId, id, status);
   }
 }
+  @Patch(':id/retry-payment')
+  @ApiOperation({ summary: 'Return a failed payment order to pending' })
+  retryPayment(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') orderId: string,
+  ) {
+    return this.ordersService.retryPayment(request.user.userId, orderId);
+  }
+
+  @Patch(':id/cancel')
+  @ApiOperation({ summary: 'Cancel an order' })
+  cancel(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') orderId: string,
+  ) {
+    return this.ordersService.cancel(request.user.userId, orderId);
+  }
+}
