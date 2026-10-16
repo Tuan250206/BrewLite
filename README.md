@@ -202,7 +202,7 @@ Backend phải từ chối các chuyển trạng thái không hợp lệ.
 | 4    | Chi tiết sản phẩm, size, topping                       | Sprint 1 |
 | 5    | Giỏ hàng                                               | Sprint 2 |
 | 6    | API tạo đơn                                            | Sprint 2 |
-| 7    | Đăng ký/đăng nhập JWT                                  | Sprint 2 |
+| 7    | Đăng ký/đăng nhập JWT                                  | Sprint 1 |
 | 8    | Thanh toán không tiền mặt                              | Sprint 3 |
 | 9    | Xác nhận, lịch sử đơn, Docker và README                | Sprint 3 |
 | 10   | State machine, idempotency, tồn kho đồng thời, loyalty | Sprint 3 |
