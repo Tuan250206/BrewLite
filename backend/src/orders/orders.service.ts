@@ -6,6 +6,7 @@ import {
 import { PrismaService } from '../prisma.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
+import { assertTransition } from './order-state-machine';
 
 const SIZE_MODIFIERS: Record<ProductSize, number> = {
   [ProductSize.S]: -5000,
@@ -80,6 +81,24 @@ export class OrdersService {
       where: { userId },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async updateStatus(userId: string, orderId: string, status: OrderStatus) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Order not found');
+    }
+
+    // Kiểm tra tính hợp lệ của việc chuyển đổi trạng thái (VD: PAID -> CANCELLED)
+    assertTransition(order.status as OrderStatus, status);
+
+    return this.prisma.order.update({
+      where: { id: orderId },
+      data: { status },
     });
   }
 }

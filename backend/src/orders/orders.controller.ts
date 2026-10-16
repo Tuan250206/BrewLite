@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Req, UseGuards } from '@nestjs/common';
-import { Request } from 'express';
+import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Request } from 'express';
+import { OrderStatus } from './order-status.enum';
 
 type AuthenticatedRequest = Request & {
   user: { userId: string; email: string };
@@ -26,5 +27,15 @@ export class OrdersController {
   @ApiOperation({ summary: 'Get the current user order history' })
   findMine(@Req() request: AuthenticatedRequest) {
     return this.ordersService.findMine(request.user.userId);
+  }
+
+  @Patch(':id/status')
+  @ApiOperation({ summary: 'Update order status' })
+  updateStatus(
+    @Req() request: AuthenticatedRequest,
+    @Param('id') id: string,
+    @Body('status') status: OrderStatus,
+  ) {
+    return this.ordersService.updateStatus(request.user.userId, id, status);
   }
 }
