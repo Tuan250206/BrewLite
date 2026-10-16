@@ -4,11 +4,24 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 
 export interface StockRequest {
   productId: string;
   qty: number;
+}
+
+function validateStockRequests(items: StockRequest[]): void {
+  if (items.length === 0) {
+    throw new BadRequestException('Đơn hàng phải có ít nhất một sản phẩm');
+  }
+
+  for (const item of items) {
+    if (!Number.isInteger(item.qty) || item.qty <= 0) {
+      throw new BadRequestException('Số lượng phải là số nguyên lớn hơn 0');
+    }
+  }
 }
 
 @Injectable()
@@ -21,51 +34,51 @@ export class InventoryService {
    * current stock is still greater than or equal to the requested quantity.
    */
   async reserveStock(items: StockRequest[]) {
-    if (items.length === 0) {
-      throw new BadRequestException('Đơn hàng phải có ít nhất một sản phẩm');
-    }
+    validateStockRequests(items);
+    return this.prisma.$transaction((transaction) =>
+      this.reserveStockInTransaction(transaction, items),
+    );
+  }
+
+  async reserveStockInTransaction(
+    transaction: Prisma.TransactionClient,
+    items: StockRequest[],
+  ) {
+    validateStockRequests(items);
+
+    const reservedItems: StockRequest[] = [];
 
     for (const item of items) {
-      if (!Number.isInteger(item.qty) || item.qty <= 0) {
-        throw new BadRequestException('Số lượng phải là số nguyên lớn hơn 0');
-      }
-    }
+      const result = await transaction.product.updateMany({
+        where: {
+          id: item.productId,
+          stock: { gte: item.qty },
+        },
+        data: {
+          stock: { decrement: item.qty },
+        },
+      });
 
-    return this.prisma.$transaction(async (transaction) => {
-      const reservedItems: StockRequest[] = [];
-
-      for (const item of items) {
-        const result = await transaction.product.updateMany({
-          where: {
-            id: item.productId,
-            stock: { gte: item.qty },
-          },
-          data: {
-            stock: { decrement: item.qty },
-          },
+      if (result.count === 0) {
+        const product = await transaction.product.findUnique({
+          where: { id: item.productId },
+          select: { id: true },
         });
 
-        if (result.count === 0) {
-          const product = await transaction.product.findUnique({
-            where: { id: item.productId },
-            select: { id: true },
-          });
-
-          if (!product) {
-            throw new NotFoundException(
-              `Không tìm thấy sản phẩm có id ${item.productId}`,
-            );
-          }
-
-          throw new ConflictException(
-            `Sản phẩm ${item.productId} không đủ tồn kho`,
+        if (!product) {
+          throw new NotFoundException(
+            `Không tìm thấy sản phẩm có id ${item.productId}`,
           );
         }
 
-        reservedItems.push(item);
+        throw new ConflictException(
+          `Sản phẩm ${item.productId} không đủ tồn kho`,
+        );
       }
 
-      return { reservedItems };
-    });
+      reservedItems.push(item);
+    }
+
+    return { reservedItems };
   }
 }

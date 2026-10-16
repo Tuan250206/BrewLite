@@ -1,11 +1,13 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
+import { assertTransition } from './order-state-machine';
 
 const SIZE_MODIFIERS: Record<ProductSize, number> = {
   [ProductSize.S]: -5000,
@@ -80,6 +82,79 @@ export class OrdersService {
       where: { userId },
       include: { items: true },
       orderBy: { createdAt: 'desc' },
+    });
+  }
+
+  async cancel(userId: string, orderId: string) {
+    const order = await this.prisma.order.findUnique({
+      where: { id: orderId },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+
+    if (order.userId !== userId) {
+      throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
+    }
+
+    // Kiểm tra chuyển trạng thái hợp lệ thông qua assertTransition
+    assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
+
+    return this.prisma.order.update({
+      where: { id: orderId },
+      data: { status: OrderStatus.CANCELLED },
+    });
+  }
+
+  retryPayment(userId: string, orderId: string) {
+    return this.transitionFailedPayment(userId, orderId, OrderStatus.PENDING);
+  }
+
+  cancelFailedPayment(userId: string, orderId: string) {
+    return this.transitionFailedPayment(userId, orderId, OrderStatus.CANCELLED);
+  }
+
+  private async transitionFailedPayment(
+    userId: string,
+    orderId: string,
+    nextStatus: OrderStatus.PENDING | OrderStatus.CANCELLED,
+  ) {
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await transaction.order.findFirst({
+        where: { id: orderId, userId },
+      });
+
+      if (!order) {
+        throw new NotFoundException('Không tìm thấy đơn hàng');
+      }
+
+      if (order.status !== OrderStatus.PAYMENT_FAILED) {
+        throw new BadRequestException(
+          'Chỉ có thể thử lại hoặc hủy đơn hàng thanh toán thất bại',
+        );
+      }
+
+      assertTransition(order.status as OrderStatus, nextStatus);
+
+      const result = await transaction.order.updateMany({
+        where: {
+          id: orderId,
+          userId,
+          status: OrderStatus.PAYMENT_FAILED,
+        },
+        data: { status: nextStatus },
+      });
+
+      if (result.count !== 1) {
+        throw new ConflictException(
+          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
+        );
+      }
+
+      return transaction.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
     });
   }
 }

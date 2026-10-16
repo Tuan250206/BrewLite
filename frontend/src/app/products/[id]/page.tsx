@@ -225,19 +225,41 @@ export default function ProductDetailPage() {
           {/* 5. Chọn Số lượng */}
           <div className="flex items-center justify-between pt-2">
             <label className="font-semibold text-gray-700">Số lượng:</label>
-            <div className="flex items-center border rounded-lg border-gray-300 overflow-hidden">
+            <div className="flex items-center border rounded-lg border-gray-300 overflow-hidden bg-white focus-within:border-amber-600 focus-within:ring-1 focus-within:ring-amber-600">
+              {/* Nút Giảm (-) */}
               <button
+                type="button"
                 onClick={() => setQuantity(Math.max(1, quantity - 1))}
-                className="px-3 py-1 bg-gray-100 hover:bg-gray-200 font-bold text-gray-600"
+                className="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 font-bold text-gray-600 transition select-none active:bg-gray-300"
               >
                 -
               </button>
-              <span className="px-4 py-1 font-semibold text-gray-800">
-                {quantity}
-              </span>
+
+              {/* Ô số ở giữa: vừa hiển thị vừa cho bấm vào nhập số trực tiếp */}
+              <input
+                type="number"
+                min={1}
+                value={quantity === 0 ? '' : quantity}
+                onChange={(e) => {
+                  const val = parseInt(e.target.value, 10);
+                  if (isNaN(val) || val <= 0) {
+                    setQuantity(0); // Cho phép xóa trắng để người dùng gõ số mới
+                  } else {
+                    setQuantity(val);
+                  }
+                }}
+                onBlur={() => {
+                  // Khi bấm ra ngoài, nếu đang để trống hoặc số 0 thì tự phục hồi về 1
+                  if (quantity < 1) setQuantity(1);
+                }}
+                className="w-14 text-center font-semibold text-gray-800 outline-none bg-transparent [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+              />
+
+              {/* Nút Tăng (+) */}
               <button
+                type="button"
                 onClick={() => setQuantity(quantity + 1)}
-                className="px-3 py-1 bg-gray-100 hover:bg-gray-200 font-bold text-gray-600"
+                className="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 font-bold text-gray-600 transition select-none active:bg-gray-300"
               >
                 +
               </button>

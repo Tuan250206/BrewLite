@@ -9,13 +9,39 @@ import UserNav from "@/components/layout/UserNav";
 import AuthModal from "@/components/auth/AuthModal";
 import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
 import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
+import OutOfStockModal from '@/components/cart/OutOfStockModal';
+import PaymentFailedModal from '@/components/cart/PaymentFailedModal';
+import PaymentQrModal from '@/components/cart/PaymentQrModal';
 
 interface BackendProduct {
   id: string | number;
   name: string;
   price: number;
   imageUrl?: string;
-  stock?: number;
+  stock: number;
+}
+
+interface PaymentGatewaySession {
+  orderId: string;
+  name: string;
+  transactionId: string;
+  paymentUrl: string;
+  qrCodeDataUrl: string;
+  mockEmail: MockPaymentEmail | null;
+}
+
+interface MockPaymentEmail {
+  to: string;
+  from: string;
+  subject: string;
+  orderId: string;
+  transactionId: string;
+  amount: number;
+  method: string;
+  testAccount: string;
+  testCredential: string;
+  confirmationUrl: string;
+  expiresAt: string;
 }
 
 const formatPrice = (value: number) =>
@@ -25,9 +51,19 @@ const formatPrice = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+async function fetchProducts(): Promise<BackendProduct[]> {
+  const response = await fetch("http://localhost:3001/products");
+  if (!response.ok) {
+    throw new Error("Lỗi khi tải danh sách sản phẩm");
+  }
+
+  return response.json();
+}
+
 export default function Home() {
   const [products, setProducts] = useState<BackendProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
+  const [productsError, setProductsError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
 
   const items = useCartStore((state) => state.items);
@@ -39,27 +75,37 @@ export default function Home() {
   const [currentUser, setCurrentUser] = useState<any>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  const [outOfStockMessage, setOutOfStockMessage] = useState<string | null>(null);
+  const [paymentFailedOrderId, setPaymentFailedOrderId] = useState<string | null>(null);
+  const [isUpdatingFailedOrder, setIsUpdatingFailedOrder] = useState(false);
+  const [checkoutModalKey, setCheckoutModalKey] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
+  const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [paymentGatewaySession, setPaymentGatewaySession] = useState<PaymentGatewaySession | null>(null);
+  
+  const loadProducts = async () => {
+    const data = await fetchProducts();
+    setProducts(data);
+    setProductsError(null);
+  };
+
   useEffect(() => {
     setHydrated(true);
   }, []);
 
   useEffect(() => {
-    fetch("http://localhost:3001/products")
-      .then((res) => {
-        if (!res.ok) throw new Error("Lỗi khi tải danh sách sản phẩm");
-        return res.json();
-      })
+    fetchProducts()
       .then((data) => {
         setProducts(data);
-        setLoading(false);
+        setProductsError(null);
       })
       .catch((err) => {
         console.error("Lỗi fetch products:", err);
-        setLoading(false);
-      });
+        setProductsError("Không thể tải thực đơn. Vui lòng thử tải lại trang.");
+      })
+      .finally(() => setLoading(false));
   }, []);
 
   useEffect(() => {
@@ -73,14 +119,15 @@ export default function Home() {
       }
     }
   }, []);
-  
+
   const handleLogout = () => {
     localStorage.removeItem('accessToken');
     localStorage.removeItem('currentUser');
+    clearCart();
     setCurrentUser(null);
   };
 
-  const handleCheckoutClick = () => {
+  const handleCheckoutClick = async () => {
     if (cartList.length === 0) {
       alert('Giỏ hàng đang trống!');
       return;
@@ -91,20 +138,10 @@ export default function Home() {
       setShowAuthModal(true);
       return;
     }
-    setShowConfirmModal(true);
-  };
-  
-  const handleConfirmOrder = async () => {
-    const token = localStorage.getItem('accessToken');
-    if (!token) {
-      setShowConfirmModal(false);
-      setShowAuthModal(true);
-      return;
-    }
-
     setIsCheckingOut(true);
     try {
-      const payload = {
+      // 1. Tạo đơn hàng (Trạng thái ban đầu: PENDING)
+      const orderPayload = {
         items: items.map((item) => ({
           productId: item.productId,
           size: item.size,
@@ -113,27 +150,160 @@ export default function Home() {
         })),
       };
 
-      const res = await fetch('http://localhost:3001/orders', {
+      const orderRes = await fetch('http://localhost:3001/orders', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(orderPayload),
       });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.message || 'Tạo đơn hàng thất bại');
+      const orderData = await orderRes.json();
+      if (!orderRes.ok) {
+        throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
+      }
+
+      setCheckoutModalKey((key) => key + 1);
+      setPendingOrderId(String(orderData.id));
+
+      setShowConfirmModal(true);
+    } catch (err: any) {
+      const message = Array.isArray(err.message)
+        ? err.message.join(', ')
+        : String(err.message ?? '');
+
+      if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
+        setOutOfStockMessage(message);
+      } else {
+        alert(message || 'Đã xảy ra lỗi khi tạo đơn hàng.');
+      }
+    }
+  };
+  
+  const handleConfirmOrder = async (
+    method: 'WALLET' | 'CARD',
+    simulateFail: boolean,
+  ) => {
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setShowConfirmModal(false);
+      setShowAuthModal(true);
+      return;
+    }
+
+    if (!pendingOrderId) {
+      alert('Không tìm thấy mã đơn hàng cần thanh toán!');
+      return;
+    }
+
+    setIsCheckingOut(true);
+    try {
+      // 2. Gửi yêu cầu khởi tạo thanh toán sang cổng thanh toán thử nghiệm.
+      const paymentRes = await fetch('http://localhost:3001/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+          'Idempotency-Key': crypto.randomUUID(),
+        },
+        body: JSON.stringify({
+          orderId: pendingOrderId,
+          method: method,
+          simulateFail,
+        }),
+      });
+
+      const paymentData = await paymentRes.json();
+
+      if (!paymentRes.ok || !paymentData.success) {
+        const paymentMessage = Array.isArray(paymentData.message)
+          ? paymentData.message.join(', ')
+          : String(paymentData.message || 'Không thể khởi tạo thanh toán');
+        throw new Error(paymentMessage);
       }
 
       setShowConfirmModal(false);
-      clearCart(); // Xóa sạch giỏ hàng trong Zustand
-      setSuccessOrderId(String(data.id));
+      if (paymentData.status === 'PAYMENT_FAILED') {
+        setPendingOrderId(null);
+        setPaymentFailedOrderId(pendingOrderId);
+        return;
+      }
+      if (!paymentData.gateway) {
+        throw new Error('Cổng thanh toán chưa trả về thông tin giao dịch');
+      }
+
+      setPaymentGatewaySession({
+        ...paymentData.gateway,
+        orderId: pendingOrderId,
+        mockEmail: paymentData.mockEmail,
+      });
     } catch (err: any) {
-      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+      const message = Array.isArray(err.message)
+        ? err.message.join(', ')
+        : String(err.message ?? '');
+      if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
+        setShowConfirmModal(false);
+        setPendingOrderId(null);
+        setOutOfStockMessage(message);
+        try {
+          await loadProducts();
+        } catch (refreshError) {
+          console.error("Không thể cập nhật tồn kho mới:", refreshError);
+          setProductsError(
+            "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
+          );
+        }
+      } else alert(message || 'Đã xảy ra lỗi khi khởi tạo thanh toán.');
     } finally {
       setIsCheckingOut(false);
+    }
+  };
+
+  const updateFailedOrder = async (action: 'retry-payment' | 'cancel') => {
+    if (!paymentFailedOrderId) return;
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setPaymentFailedOrderId(null);
+      setShowAuthModal(true);
+      return;
+    }
+
+    setIsUpdatingFailedOrder(true);
+    try {
+      const response = await fetch(
+        `http://localhost:3001/orders/${paymentFailedOrderId}/${action}`,
+        {
+          method: 'PATCH',
+          headers: { Authorization: `Bearer ${token}` },
+        },
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        const message = Array.isArray(data.message)
+          ? data.message.join(', ')
+          : String(data.message || 'Không thể cập nhật trạng thái đơn hàng');
+        throw new Error(message);
+      }
+
+      if (action === 'retry-payment') {
+        setPendingOrderId(paymentFailedOrderId);
+        setCheckoutModalKey((key) => key + 1);
+        setPaymentFailedOrderId(null);
+        setShowConfirmModal(true);
+      } else {
+        setPendingOrderId(null);
+        setPaymentFailedOrderId(null);
+      }
+    } catch (error) {
+      alert(
+        error instanceof Error
+          ? error.message
+          : 'Không thể cập nhật trạng thái đơn hàng.',
+      );
+    } finally {
+      setIsUpdatingFailedOrder(false);
     }
   };
 
@@ -146,6 +316,33 @@ export default function Home() {
       el.scrollIntoView({ behavior: "smooth" });
     }
   };
+  const handleCancelPendingOrder = async () => {
+    if (pendingOrderId) {
+      try {
+        const token = localStorage.getItem('accessToken');
+        if (token) {
+          await fetch(`http://localhost:3001/orders/${pendingOrderId}/cancel`, {
+            method: 'PATCH',
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+          });
+        }
+      } catch (err) {
+        console.error('Lỗi khi hủy đơn hàng chờ:', err);
+      } finally {
+        // Đặt lại state sau khi hủy
+        setPendingOrderId(null);
+      }
+    }
+    setShowConfirmModal(false);
+  };
+
+  const handleClosePaymentQr = () => {
+    setPaymentGatewaySession(null);
+    void handleCancelPendingOrder();
+  };
+
 
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900">
@@ -211,6 +408,14 @@ export default function Home() {
                 <p className="text-sm font-medium">Đang tải thực đơn đồ uống...</p>
               </div>
             )}
+            {productsError && (
+              <p
+                role="alert"
+                className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+              >
+                {productsError}
+              </p>
+            )}
 
             {/* 2. EMPTY STATE */}
             {!loading && products.length === 0 && (
@@ -249,14 +454,19 @@ export default function Home() {
                         Hương vị nguyên bản, chuẩn phong cách BrewLite.
                       </p>
 
-                      <div className="mt-auto flex items-center justify-between pt-4">
+                      <div className="mt-auto flex items-end justify-between pt-4">
                         <div>
                           <p className="text-[11px] tracking-[0.08em] text-stone-500">Giá</p>
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
+                          <p className={`mt-1 text-xs ${product.stock > 0 ? "text-emerald-700" : "font-semibold text-red-600"}`}>
+                            {product.stock > 0 ? `Còn ${product.stock}` : "Hết hàng"}
+                          </p>
                         </div>
 
                         <button
                           type="button"
+                          disabled={product.stock <= 0}
+                          aria-label={product.stock <= 0 ? `${product.name} hết hàng` : `Thêm ${product.name} vào giỏ`}
                           onClick={() =>
                             addItem({
                               productId: String(product.id),
@@ -266,7 +476,7 @@ export default function Home() {
                               quantity: 1,
                             })
                           }
-                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29]"
+                          className="flex h-11 w-11 items-center justify-center rounded-full bg-[#1d1917] text-white shadow-sm transition hover:bg-[#332d29] disabled:cursor-not-allowed disabled:bg-stone-300"
                         >
                           <Plus size={18} />
                         </button>
@@ -306,32 +516,58 @@ export default function Home() {
                         {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
                       </p>
                       <div className="mt-2 flex items-center gap-2">
-                        <button
-                          type="button"
-                          aria-label={`Giảm số lượng ${item.name}`}
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
-                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-                        >
-                          <Minus size={12} />
-                        </button>
-                        <span className="min-w-5 text-center text-sm">{item.quantity}</span>
-                        <button
-                          type="button"
-                          aria-label={`Tăng số lượng ${item.name}`}
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
-                          className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20"
-                        >
-                          <Plus size={12} />
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Xóa ${item.name}`}
-                          onClick={() => removeItem(item.id)}
-                          className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      </div>
+                      {/* Nút Giảm (-) */}
+                      <button
+                        type="button"
+                        aria-label={`Giảm số lượng ${item.name}`}
+                        onClick={() => updateQuantity(item.id, Math.max(1, item.quantity - 1))}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 select-none active:scale-95"
+                      >
+                        <Minus size={12} />
+                      </button>
+
+                      {/* Ô số ở giữa: vừa hiển thị, vừa click vào nhập số được ngay */}
+                      <input
+                        type="number"
+                        min={1}
+                        value={item.quantity === 0 ? '' : item.quantity}
+                        onChange={(e) => {
+                          const val = parseInt(e.target.value, 10);
+                          if (isNaN(val) || val <= 0) {
+                            updateQuantity(item.id, 0); // Cho phép xóa trắng để gõ số mới
+                          } else {
+                            updateQuantity(item.id, val);
+                          }
+                        }}
+                        onBlur={() => {
+                          // Khi click ra ngoài mà lỡ để trống hoặc 0 thì tự phục hồi về 1
+                          if (!item.quantity || item.quantity < 1) {
+                            updateQuantity(item.id, 1);
+                          }
+                        }}
+                        className="w-10 rounded border border-white/20 bg-white/10 py-0.5 text-center text-sm font-semibold text-white outline-none focus:border-[#f6d49a] focus:ring-1 focus:ring-[#f6d49a] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      />
+
+                      {/* Nút Tăng (+) */}
+                      <button
+                        type="button"
+                        aria-label={`Tăng số lượng ${item.name}`}
+                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 select-none active:scale-95"
+                      >
+                        <Plus size={12} />
+                      </button>
+
+                      {/* Nút Xóa */}
+                      <button
+                        type="button"
+                        aria-label={`Xóa ${item.name}`}
+                        onClick={() => removeItem(item.id)}
+                        className="ml-1 flex h-6 w-6 items-center justify-center rounded-full text-stone-400 transition hover:bg-white/10 hover:text-red-300"
+                      >
+                        <Trash2 size={12} />
+                      </button>
+                    </div>
                     </div>
                     <p className="shrink-0 font-semibold text-[#f6d49a]">
                       {formatPrice(item.quantity * item.unitPrice)}
@@ -363,20 +599,72 @@ export default function Home() {
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}
         onSuccess={(token, user) => {
+          clearCart();
           setCurrentUser(user);
         }}
       />
+      <OrderSuccessModal
+        orderId={successOrderId}
+        onClose={() => setSuccessOrderId(null)}
+      />
       <CheckoutConfirmModal
+        key={checkoutModalKey}
         isOpen={showConfirmModal}
-        onClose={() => setShowConfirmModal(false)}
+        onClose={handleCancelPendingOrder}
         onConfirm={handleConfirmOrder}
         items={cartList}
         totalPrice={subtotal}
         loading={isCheckingOut}
       />
-      <OrderSuccessModal
-        orderId={successOrderId}
-        onClose={() => setSuccessOrderId(null)}
+      <OutOfStockModal
+        isOpen={outOfStockMessage !== null}
+        message={outOfStockMessage ?? ''}
+        onClose={() => setOutOfStockMessage(null)}
+      />
+      <PaymentFailedModal
+        orderId={paymentFailedOrderId}
+        loading={isUpdatingFailedOrder}
+        onRetry={() => updateFailedOrder('retry-payment')}
+        onCancel={() => updateFailedOrder('cancel')}
+      />
+      <PaymentQrModal
+        key={paymentGatewaySession?.transactionId ?? 'no-payment-session'}
+        session={paymentGatewaySession}
+        onClose={handleClosePaymentQr}
+        onConfirmed={(orderId) => {
+          clearCart();
+          setPendingOrderId(null);
+          setPaymentGatewaySession(null);
+          setSuccessOrderId(orderId);
+          void loadProducts().catch((refreshError) => {
+            console.error(
+              'Thanh toán thành công nhưng không tải lại được tồn kho:',
+              refreshError,
+            );
+            setProductsError(
+              'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
+            );
+          });
+        }}
+        onFailed={(orderId) => {
+          setPendingOrderId(null);
+          setPaymentGatewaySession(null);
+          setPaymentFailedOrderId(orderId);
+          void loadProducts().catch((refreshError) => {
+            console.error(
+              'Không thể cập nhật tồn kho sau khi thanh toán thất bại:',
+              refreshError,
+            );
+            setProductsError(
+              'Không thể cập nhật tồn kho. Vui lòng tải lại trang.',
+            );
+          });
+        }}
+      />
+      <OutOfStockModal
+        isOpen={outOfStockMessage !== null}
+        message={outOfStockMessage ?? ''}
+        onClose={() => setOutOfStockMessage(null)}
       />
     </div>
   );
