@@ -169,9 +169,15 @@ export default function Home() {
 
       setShowConfirmModal(true);
     } catch (err: any) {
-      alert(Array.isArray(err.message) ? err.message.join(', ') : err.message);
-    } finally {
-      setIsCheckingOut(false);
+      const message = Array.isArray(err.message)
+        ? err.message.join(', ')
+        : String(err.message ?? '');
+
+      if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
+        setOutOfStockMessage(message);
+      } else {
+        alert(message || 'Đã xảy ra lỗi khi tạo đơn hàng.');
+      }
     }
   };
   
@@ -654,6 +660,11 @@ export default function Home() {
             );
           });
         }}
+      />
+      <OutOfStockModal
+        isOpen={outOfStockMessage !== null}
+        message={outOfStockMessage ?? ''}
+        onClose={() => setOutOfStockMessage(null)}
       />
     </div>
   );
