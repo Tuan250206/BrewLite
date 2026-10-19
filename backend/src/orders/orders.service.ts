@@ -102,7 +102,6 @@ export class OrdersService {
       data: { status },
     });
   }
-}
   async cancel(userId: string, orderId: string) {
     const order = await this.prisma.order.findUnique({
       where: { id: orderId },

@@ -38,7 +38,7 @@ export class OrdersController {
   ) {
     return this.ordersService.updateStatus(request.user.userId, id, status);
   }
-}
+  
   @Patch(':id/retry-payment')
   @ApiOperation({ summary: 'Return a failed payment order to pending' })
   retryPayment(
