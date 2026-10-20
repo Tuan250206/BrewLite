@@ -8,10 +8,11 @@ import { ProductsModule } from './products/products.module';
 import { InventoryModule } from './inventory/inventory.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
+import { PromotionsModule } from './promotions/promotions.module';
 
 
 @Module({
-  imports: [PrismaModule, AuthModule, ProductsModule, InventoryModule, OrdersModule, PaymentsModule],
+  imports: [PrismaModule, AuthModule, ProductsModule, InventoryModule, OrdersModule, PaymentsModule, PromotionsModule],
   controllers: [AppController],
   providers: [AppService],
 })

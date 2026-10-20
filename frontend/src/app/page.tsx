@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,6 +19,13 @@ interface BackendProduct {
   price: number;
   imageUrl?: string;
   stock: number;
+}
+
+interface CurrentUser {
+  id?: string;
+  email: string;
+  loyaltyPoints?: number;
+  role?: "CUSTOMER" | "STAFF";
 }
 
 interface PaymentGatewaySession {
@@ -51,6 +58,21 @@ const formatPrice = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+const subscribeToHydration = () => () => {};
+const getHydrationSnapshot = () => true;
+const getServerHydrationSnapshot = () => false;
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = error.message;
+    return Array.isArray(message)
+      ? message.join(", ")
+      : String(message ?? "");
+  }
+  return "";
+}
+
 async function fetchProducts(): Promise<BackendProduct[]> {
   const response = await fetch("http://localhost:3001/products");
   if (!response.ok) {
@@ -64,7 +86,11 @@ export default function Home() {
   const [products, setProducts] = useState<BackendProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [productsError, setProductsError] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    getHydrationSnapshot,
+    getServerHydrationSnapshot,
+  );
 
   const items = useCartStore((state) => state.items);
   const removeItem = useCartStore((state) => state.removeItem);
@@ -72,7 +98,7 @@ export default function Home() {
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
   const addItem = useCartStore((state) => state.addItem);
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [outOfStockMessage, setOutOfStockMessage] = useState<string | null>(null);
@@ -92,10 +118,6 @@ export default function Home() {
   };
 
   useEffect(() => {
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
     fetchProducts()
       .then((data) => {
         setProducts(data);
@@ -109,15 +131,21 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const token = localStorage.getItem('accessToken');
-    const userStr = localStorage.getItem('currentUser');
-    if (token && userStr) {
+    let active = true;
+    void Promise.resolve().then(() => {
+      const token = localStorage.getItem('accessToken');
+      const userStr = localStorage.getItem('currentUser');
+      if (!active || !token || !userStr) return;
+
       try {
-        setCurrentUser(JSON.parse(userStr));
+        setCurrentUser(JSON.parse(userStr) as CurrentUser);
       } catch {
-        setCurrentUser(null);
+        localStorage.removeItem('currentUser');
       }
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleLogout = () => {
@@ -168,10 +196,8 @@ export default function Home() {
       setPendingOrderId(String(orderData.id));
 
       setShowConfirmModal(true);
-    } catch (err: any) {
-      const message = Array.isArray(err.message)
-        ? err.message.join(', ')
-        : String(err.message ?? '');
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
 
       if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
         setOutOfStockMessage(message);
@@ -238,10 +264,8 @@ export default function Home() {
         orderId: pendingOrderId,
         mockEmail: paymentData.mockEmail,
       });
-    } catch (err: any) {
-      const message = Array.isArray(err.message)
-        ? err.message.join(', ')
-        : String(err.message ?? '');
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
       if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
         setShowConfirmModal(false);
         setPendingOrderId(null);
@@ -595,6 +619,11 @@ export default function Home() {
           </aside>
         </section>
       </main>
+      <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-right text-xs text-stone-500 sm:px-6 lg:px-8">
+        <Link href="/staff/login" className="hover:text-amber-800">
+          Đăng nhập nhân viên
+        </Link>
+      </footer>
       <AuthModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}

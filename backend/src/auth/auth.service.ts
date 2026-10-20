@@ -28,7 +28,7 @@ export class AuthService {
     const passwordHash = await bcrypt.hash(dto.password, 12);
     const user = await this.prisma.user.create({
       data: { email: dto.email, passwordHash },
-      select: { id: true, email: true, loyaltyPoints: true },
+      select: { id: true, email: true, loyaltyPoints: true, role: true },
     });
 
     return this.issueToken(user);
@@ -47,6 +47,7 @@ export class AuthService {
       id: user.id,
       email: user.email,
       loyaltyPoints: user.loyaltyPoints,
+      role: user.role,
     });
   }
 
@@ -54,10 +55,12 @@ export class AuthService {
     id: string;
     email: string;
     loyaltyPoints: number;
+    role: string;
   }) {
     const accessToken = await this.jwtService.signAsync({
       sub: user.id,
       email: user.email,
+      role: user.role,
     });
 
     return { accessToken, user };

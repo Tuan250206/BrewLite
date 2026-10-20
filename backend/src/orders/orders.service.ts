@@ -85,6 +85,16 @@ export class OrdersService {
     });
   }
 
+  findAllForStaff() {
+    return this.prisma.order.findMany({
+      include: {
+        user: { select: { email: true } },
+        items: { include: { product: { select: { name: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+  }
+
   async updateStatus(userId: string, orderId: string, status: OrderStatus) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId },

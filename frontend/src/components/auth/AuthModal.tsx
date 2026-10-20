@@ -2,14 +2,23 @@
 
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+
+interface AuthUser {
+  id?: string;
+  email: string;
+  loyaltyPoints?: number;
+  role?: 'CUSTOMER' | 'STAFF';
+}
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (token: string, user: any) => void;
+  onSuccess: (token: string, user: AuthUser) => void;
 }
 
 export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
+  const router = useRouter();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -52,6 +61,12 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         const user = data.user || { email };
 
         if (token) {
+          if (user.role === 'STAFF') {
+            localStorage.setItem('accessToken', token);
+            localStorage.setItem('currentUser', JSON.stringify(user));
+            router.push('/staff');
+            return;
+          }
           localStorage.setItem('accessToken', token);
           localStorage.setItem('currentUser', JSON.stringify(user));
           onSuccess(token, user);
@@ -63,8 +78,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         setPassword('');
         setConfirmPassword('');
       }
-    } catch (err: any) {
-      setError(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Đã xảy ra lỗi.');
     } finally {
       setLoading(false);
     }
