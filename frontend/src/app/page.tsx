@@ -155,7 +155,7 @@ export default function Home() {
     setCurrentUser(null);
   };
 
-  const handleCheckoutClick = async () => {
+  const handleCheckoutClick = () => {
     if (cartList.length === 0) {
       alert('Giỏ hàng đang trống!');
       return;
@@ -166,50 +166,16 @@ export default function Home() {
       setShowAuthModal(true);
       return;
     }
-    setIsCheckingOut(true);
-    try {
-      // 1. Tạo đơn hàng (Trạng thái ban đầu: PENDING)
-      const orderPayload = {
-        items: items.map((item) => ({
-          productId: item.productId,
-          size: item.size,
-          topping: Array.isArray(item.topping) && item.topping.length > 0 ? item.topping : undefined,
-          qty: item.quantity,
-        })),
-      };
 
-      const orderRes = await fetch('http://localhost:3001/orders', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify(orderPayload),
-      });
-
-      const orderData = await orderRes.json();
-      if (!orderRes.ok) {
-        throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
-      }
-
-      setCheckoutModalKey((key) => key + 1);
-      setPendingOrderId(String(orderData.id));
-
-      setShowConfirmModal(true);
-    } catch (err: unknown) {
-      const message = getErrorMessage(err);
-
-      if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
-        setOutOfStockMessage(message);
-      } else {
-        alert(message || 'Đã xảy ra lỗi khi tạo đơn hàng.');
-      }
-    }
+    setPendingOrderId(null);
+    setCheckoutModalKey((key) => key + 1);
+    setShowConfirmModal(true);
   };
   
   const handleConfirmOrder = async (
     method: 'WALLET' | 'CARD',
     simulateFail: boolean,
+    promotionCode?: string,
   ) => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -218,14 +184,38 @@ export default function Home() {
       return;
     }
 
-    if (!pendingOrderId) {
-      alert('Không tìm thấy mã đơn hàng cần thanh toán!');
-      return;
-    }
-
     setIsCheckingOut(true);
     try {
-      // 2. Gửi yêu cầu khởi tạo thanh toán sang cổng thanh toán thử nghiệm.
+      let orderId = pendingOrderId;
+      if (!orderId) {
+        const orderPayload = {
+          items: items.map((item) => ({
+            productId: item.productId,
+            size: item.size,
+            topping: Array.isArray(item.topping) && item.topping.length > 0 ? item.topping : undefined,
+            qty: item.quantity,
+          })),
+          promotionCode: promotionCode || undefined,
+        };
+
+        const orderRes = await fetch('http://localhost:3001/orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify(orderPayload),
+        });
+
+        const orderData = await orderRes.json();
+        if (!orderRes.ok) {
+          throw new Error(orderData.message || 'Tạo đơn hàng thất bại');
+        }
+
+        orderId = String(orderData.id);
+        setPendingOrderId(orderId);
+      }
+
       const paymentRes = await fetch('http://localhost:3001/payments', {
         method: 'POST',
         headers: {
@@ -234,7 +224,7 @@ export default function Home() {
           'Idempotency-Key': crypto.randomUUID(),
         },
         body: JSON.stringify({
-          orderId: pendingOrderId,
+          orderId,
           method: method,
           simulateFail,
         }),
@@ -252,7 +242,7 @@ export default function Home() {
       setShowConfirmModal(false);
       if (paymentData.status === 'PAYMENT_FAILED') {
         setPendingOrderId(null);
-        setPaymentFailedOrderId(pendingOrderId);
+        setPaymentFailedOrderId(orderId);
         return;
       }
       if (!paymentData.gateway) {
@@ -261,7 +251,7 @@ export default function Home() {
 
       setPaymentGatewaySession({
         ...paymentData.gateway,
-        orderId: pendingOrderId,
+        orderId,
         mockEmail: paymentData.mockEmail,
       });
     } catch (err: unknown) {
@@ -644,6 +634,7 @@ export default function Home() {
         items={cartList}
         totalPrice={subtotal}
         loading={isCheckingOut}
+        lockPromotion={Boolean(pendingOrderId)}
       />
       <OutOfStockModal
         isOpen={outOfStockMessage !== null}

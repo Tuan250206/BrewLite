@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
@@ -64,12 +65,23 @@ export class OrdersService {
         };
       });
 
-      const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+      const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+      const appliedPromotion = await this.resolveActivePromotion(
+        transaction,
+        dto.promotionCode,
+      );
+      const discountAmount = appliedPromotion
+        ? Math.round((subtotal * appliedPromotion.discountPercent) / 100)
+        : 0;
+      const total = Math.max(0, subtotal - discountAmount);
+
       return transaction.order.create({
         data: {
           userId,
           status: OrderStatus.PENDING,
           total,
+          promotionCode: appliedPromotion?.code ?? null,
+          promoDiscount: discountAmount,
           items: { create: orderItems },
         },
         include: { items: true },
@@ -183,5 +195,32 @@ export class OrdersService {
         where: { id: orderId },
       });
     });
+  }
+
+  private async resolveActivePromotion(
+    transaction: Prisma.TransactionClient,
+    promotionCode: string | undefined,
+  ) {
+    const code = promotionCode?.trim().toUpperCase();
+    if (!code) {
+      return null;
+    }
+
+    const promotion = await transaction.promotion.findUnique({
+      where: { code },
+    });
+    const now = new Date();
+    if (
+      !promotion ||
+      !promotion.isActive ||
+      promotion.startsAt.getTime() > now.getTime() ||
+      promotion.expiresAt.getTime() < now.getTime()
+    ) {
+      throw new BadRequestException(
+        'Mã khuyến mãi không hợp lệ hoặc đã hết hạn',
+      );
+    }
+
+    return promotion;
   }
 }

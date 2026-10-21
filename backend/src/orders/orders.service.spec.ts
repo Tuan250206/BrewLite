@@ -104,3 +104,78 @@ describe('OrdersService payment failure transitions', () => {
     expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
   });
 });
+
+describe('OrdersService promotions', () => {
+  let ordersService: OrdersService;
+  const product = {
+    id: 'product-1',
+    name: 'Brew Latte',
+    price: 59000,
+    stock: 10,
+  };
+  const mockTransaction = {
+    product: { findMany: jest.fn() },
+    promotion: { findUnique: jest.fn() },
+    order: { create: jest.fn() },
+  };
+  const mockPrismaService = {
+    $transaction: jest.fn(),
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OrdersService,
+        { provide: PrismaService, useValue: mockPrismaService },
+      ],
+    }).compile();
+
+    ordersService = module.get<OrdersService>(OrdersService);
+    jest.clearAllMocks();
+    mockPrismaService.$transaction.mockImplementation(
+      (callback: (transaction: typeof mockTransaction) => Promise<unknown>) =>
+        callback(mockTransaction),
+    );
+    mockTransaction.product.findMany.mockResolvedValue([product]);
+    mockTransaction.order.create.mockImplementation(({ data }) =>
+      Promise.resolve(data),
+    );
+  });
+
+  it('applies a currently valid promotion to the order total', async () => {
+    mockTransaction.promotion.findUnique.mockResolvedValue({
+      code: 'BREW10',
+      isActive: true,
+      discountPercent: 10,
+      startsAt: new Date('2020-01-01T00:00:00.000Z'),
+      expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+    });
+
+    const result = await ordersService.create('user-1', {
+      items: [{ productId: 'product-1', size: 'M' as const, qty: 2 }],
+      promotionCode: ' brew10 ',
+    });
+
+    expect(result.promotionCode).toBe('BREW10');
+    expect(result.promoDiscount).toBe(11800);
+    expect(result.total).toBe(106200);
+  });
+
+  it('rejects an expired or inactive promotion code', async () => {
+    mockTransaction.promotion.findUnique.mockResolvedValue({
+      code: 'OLD10',
+      isActive: false,
+      discountPercent: 10,
+      startsAt: new Date('2020-01-01T00:00:00.000Z'),
+      expiresAt: new Date('2020-02-01T00:00:00.000Z'),
+    });
+
+    await expect(
+      ordersService.create('user-1', {
+        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        promotionCode: 'OLD10',
+      }),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockTransaction.order.create).not.toHaveBeenCalled();
+  });
+});

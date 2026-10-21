@@ -1,16 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
-import { X, CheckCircle, CreditCard, Wallet } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { X, CheckCircle, CreditCard, Wallet, Tag } from 'lucide-react';
 import type { CartItem } from '@/stores/cartStore';
+
+interface ActivePromotion {
+  id: string;
+  code: string;
+  description: string;
+  discountPercent: number;
+  startsAt: string;
+  expiresAt: string;
+}
 
 interface CheckoutConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onConfirm: (method: 'WALLET' | 'CARD', simulateFail: boolean) => void;
+  onConfirm: (
+    method: 'WALLET' | 'CARD',
+    simulateFail: boolean,
+    promotionCode?: string,
+  ) => void;
   items: CartItem[];
   totalPrice: number;
   loading: boolean;
+  lockPromotion?: boolean;
 }
 
 export default function CheckoutConfirmModal({
@@ -20,11 +34,73 @@ export default function CheckoutConfirmModal({
   items,
   totalPrice,
   loading,
+  lockPromotion = false,
 }: CheckoutConfirmModalProps) {
   const [selectedMethod, setSelectedMethod] = useState<'WALLET' | 'CARD' | null>(null);
   const [simulateFail, setSimulateFail] = useState(false);
+  const [promotions, setPromotions] = useState<ActivePromotion[]>([]);
+  const [selectedPromoId, setSelectedPromoId] = useState('');
+  const [promotionsLoading, setPromotionsLoading] = useState(false);
+  const [promotionsError, setPromotionsError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const token = localStorage.getItem('accessToken');
+    if (!token) {
+      setPromotions([]);
+      setSelectedPromoId('');
+      setPromotionsError('Đăng nhập để xem mã giảm giá.');
+      return;
+    }
+
+    let cancelled = false;
+    setPromotionsLoading(true);
+    setPromotionsError(null);
+
+    fetch('http://localhost:3001/promotions/active', {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+      .then(async (response) => {
+        const data = await response.json().catch(() => null);
+        if (!response.ok) {
+          const message = Array.isArray(data?.message)
+            ? data.message.join(', ')
+            : data?.message || 'Không thể tải mã giảm giá.';
+          throw new Error(message);
+        }
+        return data as ActivePromotion[];
+      })
+      .then((codes) => {
+        if (!cancelled) {
+          setPromotions(Array.isArray(codes) ? codes : []);
+          setSelectedPromoId('');
+        }
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setPromotions([]);
+          setPromotionsError(
+            error instanceof Error ? error.message : 'Không thể tải mã giảm giá.',
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setPromotionsLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
+
+  const selectedPromo = promotions.find((promo) => promo.id === selectedPromoId);
+  const discountAmount = selectedPromo
+    ? Math.round((totalPrice * selectedPromo.discountPercent) / 100)
+    : 0;
+  const displayTotal = Math.max(0, totalPrice - discountAmount);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -63,6 +139,50 @@ export default function CheckoutConfirmModal({
               </span>
             </div>
           ))}
+        </div>
+
+        <div className="mb-4">
+          <label
+            htmlFor="promo-code"
+            className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-stone-700"
+          >
+            <Tag className="h-3.5 w-3.5 text-amber-700" />
+            Mã giảm giá
+          </label>
+          <select
+            id="promo-code"
+            value={selectedPromoId}
+            onChange={(event) => setSelectedPromoId(event.target.value)}
+            disabled={
+              loading ||
+              lockPromotion ||
+              promotionsLoading ||
+              promotions.length === 0
+            }
+            className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs text-stone-800 outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 disabled:bg-stone-50 disabled:text-stone-400"
+          >
+            <option value="">
+              {promotionsLoading
+                ? 'Đang tải mã giảm giá...'
+                : promotions.length === 0
+                  ? 'Không có mã giảm giá còn hạn'
+                  : 'Không dùng mã giảm giá'}
+            </option>
+            {promotions.map((promo) => (
+              <option key={promo.id} value={promo.id}>
+                {promo.code} — giảm {promo.discountPercent}%
+              </option>
+            ))}
+          </select>
+          {promotionsError ? (
+            <p className="mt-1.5 text-[11px] text-red-600">{promotionsError}</p>
+          ) : lockPromotion ? (
+            <p className="mt-1.5 text-[11px] text-stone-500">
+              Thanh toán lại dùng mã đã áp dụng trên đơn hàng.
+            </p>
+          ) : selectedPromo ? (
+            <p className="mt-1.5 text-[11px] text-stone-500">{selectedPromo.description}</p>
+          ) : null}
         </div>
 
         {/* Lựa chọn phương thức thanh toán */}
@@ -116,12 +236,25 @@ export default function CheckoutConfirmModal({
           </span>
         </label>
 
-        {/* Tổng tiền */}
-        <div className="flex justify-between items-center mb-5 px-1">
-          <span className="text-sm font-medium text-stone-600">Tổng thanh toán:</span>
-          <span className="text-lg font-black text-amber-800">
-            {totalPrice.toLocaleString('vi-VN')}đ
-          </span>
+        <div className="mb-5 space-y-1.5 px-1">
+          {selectedPromo ? (
+            <>
+              <div className="flex justify-between text-xs text-stone-500">
+                <span>Tạm tính</span>
+                <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
+              </div>
+              <div className="flex justify-between text-xs text-emerald-700">
+                <span>Giảm {selectedPromo.discountPercent}% ({selectedPromo.code})</span>
+                <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
+              </div>
+            </>
+          ) : null}
+          <div className="flex justify-between items-center">
+            <span className="text-sm font-medium text-stone-600">Tổng thanh toán:</span>
+            <span className="text-lg font-black text-amber-800">
+              {displayTotal.toLocaleString('vi-VN')}đ
+            </span>
+          </div>
         </div>
 
         {/* Nút thao tác */}
@@ -136,7 +269,10 @@ export default function CheckoutConfirmModal({
           </button>
           <button
             type="button"
-            onClick={() => selectedMethod && onConfirm(selectedMethod, simulateFail)}
+            onClick={() =>
+              selectedMethod &&
+              onConfirm(selectedMethod, simulateFail, selectedPromo?.code)
+            }
             disabled={loading || !selectedMethod}
             className="flex-1 py-2.5 rounded-xl bg-[#1b120d] text-white font-semibold text-xs hover:bg-[#2a1b12] shadow transition active:scale-[0.99] flex items-center justify-center gap-1.5 disabled:opacity-50"
           >

@@ -63,14 +63,17 @@ model Product {
 
 // Thực thể Order (Mục 12.2 & Task 6)
 model Order {
-  id         String      @id @default(uuid())
-  userId     String?
-  user       User?       @relation(fields: [userId], references: [id])
-  status     OrderStatus @default(PENDING)
-  total      Float
-  createdAt  DateTime    @default(now())
-  items      OrderItem[]
-  payments   Payment[]
+  id             String      @id @default(uuid())
+  userId         String?
+  user           User?       @relation(fields: [userId], references: [id])
+  status         OrderStatus @default(PENDING)
+  total          Float
+  promotionCode  String?
+  promoDiscount  Float       @default(0)
+  pointsRedeemed Int         @default(0)
+  createdAt      DateTime    @default(now())
+  items          OrderItem[]
+  payments       Payment[]
 }
 
 // Thực thể OrderItem (Mục 12.2 & Task 4, 5)

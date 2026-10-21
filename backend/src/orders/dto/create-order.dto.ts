@@ -5,7 +5,9 @@ import {
   IsEnum,
   IsInt,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -54,4 +56,10 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items!: CreateOrderItemDto[];
+
+  @ApiPropertyOptional({ example: 'BREW10' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  promotionCode?: string;
 }

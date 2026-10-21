@@ -30,6 +30,30 @@ describe('PromotionsService', () => {
     service = module.get(PromotionsService);
   });
 
+  it('lists only currently valid promotions', async () => {
+    const now = new Date('2026-10-20T12:00:00.000Z');
+    prisma.promotion.findMany.mockResolvedValue([]);
+
+    await service.findActive(now);
+
+    expect(prisma.promotion.findMany).toHaveBeenCalledWith({
+      where: {
+        isActive: true,
+        startsAt: { lte: now },
+        expiresAt: { gte: now },
+      },
+      orderBy: { discountPercent: 'desc' },
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        discountPercent: true,
+        startsAt: true,
+        expiresAt: true,
+      },
+    });
+  });
+
   it('normalizes promotion codes and stores the date range', async () => {
     prisma.promotion.findUnique.mockResolvedValue(null);
     prisma.promotion.create.mockImplementation(({ data }) =>
