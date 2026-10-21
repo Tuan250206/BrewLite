@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { X, CheckCircle, CreditCard, Wallet, Tag } from 'lucide-react';
 import type { CartItem } from '@/stores/cartStore';
 
@@ -34,7 +34,6 @@ export default function CheckoutConfirmModal({
   onConfirm,
   items,
   totalPrice,
-  loyaltyPoints,
   loading,
   lockPromotion = false,
 }: CheckoutConfirmModalProps) {
@@ -44,6 +43,13 @@ export default function CheckoutConfirmModal({
   const [selectedPromoId, setSelectedPromoId] = useState('');
   const [promotionsLoading, setPromotionsLoading] = useState(false);
   const [promotionsError, setPromotionsError] = useState<string | null>(null);
+  const [loyaltyPointsStatus, setLoyaltyPointsStatus] = useState<
+    'idle' | 'loading' | 'loaded' | 'error' | 'no-token'
+  >('idle');
+  const [currentLoyaltyPoints, setCurrentLoyaltyPoints] = useState<number | null>(
+    null,
+  );
+  const loyaltyRequestId = useRef(0);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -93,6 +99,87 @@ export default function CheckoutConfirmModal({
 
     return () => {
       cancelled = true;
+    };
+  }, [isOpen]);
+
+  useEffect(() => {
+    const requestId = ++loyaltyRequestId.current;
+    if (!isOpen) {
+      void Promise.resolve().then(() => {
+        if (loyaltyRequestId.current === requestId) {
+          setCurrentLoyaltyPoints(null);
+          setLoyaltyPointsStatus('idle');
+        }
+      });
+      return;
+    }
+
+    let active = true;
+    const controller = new AbortController();
+    const token = localStorage.getItem('accessToken');
+
+    if (!token) {
+      void Promise.resolve().then(() => {
+        if (active && loyaltyRequestId.current === requestId) {
+          setLoyaltyPointsStatus('no-token');
+        }
+      });
+      return () => {
+        active = false;
+        controller.abort();
+      };
+    }
+
+    void Promise.resolve().then(async () => {
+      if (!active || loyaltyRequestId.current !== requestId) return;
+
+      setCurrentLoyaltyPoints(null);
+      setLoyaltyPointsStatus('loading');
+
+      try {
+        const response = await fetch(
+          'http://localhost:3001/auth/loyalty-points',
+          {
+            headers: { Authorization: 'Bearer ' + token },
+            signal: controller.signal,
+          },
+        );
+        const data: unknown = await response.json().catch(() => null);
+        if (!response.ok) {
+          throw new Error('Không thể tải điểm thưởng.');
+        }
+
+        const points =
+          typeof data === 'object' && data !== null && 'loyaltyPoints' in data
+            ? data.loyaltyPoints
+            : null;
+        if (
+          typeof points !== 'number' ||
+          !Number.isInteger(points) ||
+          points < 0
+        ) {
+          throw new Error('Phản hồi điểm thưởng không hợp lệ.');
+        }
+
+        if (active && loyaltyRequestId.current === requestId) {
+          setCurrentLoyaltyPoints(points);
+          setLoyaltyPointsStatus('loaded');
+        }
+      } catch {
+        if (
+          active &&
+          !controller.signal.aborted &&
+          loyaltyRequestId.current === requestId
+        ) {
+          setCurrentLoyaltyPoints(null);
+          setLoyaltyPointsStatus('error');
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      controller.abort();
     };
   }, [isOpen]);
 
@@ -193,11 +280,16 @@ export default function CheckoutConfirmModal({
               Điểm thưởng của bạn
             </span>
             <span className="text-sm font-bold text-amber-800">
-              {typeof loyaltyPoints === 'number' &&
-              Number.isInteger(loyaltyPoints) &&
-              loyaltyPoints >= 0
-                ? `${loyaltyPoints.toLocaleString('vi-VN')} điểm`
-                : 'Chưa có dữ liệu'}
+              {loyaltyPointsStatus === 'loading'
+                ? 'Đang tải điểm...'
+                : loyaltyPointsStatus === 'error'
+                  ? 'Không thể tải điểm thưởng'
+                  : loyaltyPointsStatus === 'no-token'
+                    ? 'Chưa có dữ liệu'
+                    : loyaltyPointsStatus === 'loaded' &&
+                          currentLoyaltyPoints !== null
+                        ? `${currentLoyaltyPoints.toLocaleString('vi-VN')} điểm`
+                        : 'Đang tải điểm...'}
             </span>
           </div>
           <p className="mt-1 text-[11px] text-stone-500">
