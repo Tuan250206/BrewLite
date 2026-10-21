@@ -9,8 +9,27 @@ interface ActivePromotion {
   code: string;
   description: string;
   discountPercent: number;
+  minimumOrderAmount: number;
   startsAt: string;
   expiresAt: string;
+}
+
+function isActivePromotion(value: unknown): value is ActivePromotion {
+  if (typeof value !== 'object' || value === null) return false;
+
+  const promotion = value as Record<string, unknown>;
+  return (
+    typeof promotion.id === 'string' &&
+    typeof promotion.code === 'string' &&
+    typeof promotion.description === 'string' &&
+    typeof promotion.discountPercent === 'number' &&
+    Number.isFinite(promotion.discountPercent) &&
+    typeof promotion.minimumOrderAmount === 'number' &&
+    Number.isInteger(promotion.minimumOrderAmount) &&
+    promotion.minimumOrderAmount >= 0 &&
+    typeof promotion.startsAt === 'string' &&
+    typeof promotion.expiresAt === 'string'
+  );
 }
 
 interface CheckoutConfirmModalProps {
@@ -70,14 +89,25 @@ export default function CheckoutConfirmModal({
       headers: { Authorization: `Bearer ${token}` },
     })
       .then(async (response) => {
-        const data = await response.json().catch(() => null);
+        const data: unknown = await response.json().catch(() => null);
         if (!response.ok) {
-          const message = Array.isArray(data?.message)
-            ? data.message.join(', ')
-            : data?.message || 'Không thể tải mã giảm giá.';
+          const errorData =
+            typeof data === 'object' && data !== null && 'message' in data
+              ? data.message
+              : undefined;
+          const message = Array.isArray(errorData)
+            ? errorData.join(', ')
+            : typeof errorData === 'string'
+              ? errorData
+              : 'Không thể tải mã giảm giá.';
           throw new Error(message);
         }
-        return data as ActivePromotion[];
+        if (!Array.isArray(data) || !data.every(isActivePromotion)) {
+          throw new Error(
+            'Dữ liệu mức đơn tối thiểu của mã giảm giá không hợp lệ.',
+          );
+        }
+        return data;
       })
       .then((codes) => {
         if (!cancelled) {
@@ -186,10 +216,17 @@ export default function CheckoutConfirmModal({
   if (!isOpen) return null;
 
   const selectedPromo = promotions.find((promo) => promo.id === selectedPromoId);
-  const discountAmount = selectedPromo
-    ? Math.round((totalPrice * selectedPromo.discountPercent) / 100)
+  const selectedPromoEligible =
+    selectedPromo !== undefined &&
+    totalPrice >= selectedPromo.minimumOrderAmount;
+  const appliedPromo = selectedPromoEligible ? selectedPromo : undefined;
+  const discountAmount = appliedPromo
+    ? Math.round((totalPrice * appliedPromo.discountPercent) / 100)
     : 0;
   const displayTotal = Math.max(0, totalPrice - discountAmount);
+  const amountRemaining = selectedPromo
+    ? Math.max(0, selectedPromo.minimumOrderAmount - totalPrice)
+    : 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
@@ -259,7 +296,8 @@ export default function CheckoutConfirmModal({
             </option>
             {promotions.map((promo) => (
               <option key={promo.id} value={promo.id}>
-                {promo.code} — giảm {promo.discountPercent}%
+                {promo.code} — giảm {promo.discountPercent}% — đơn tối thiểu{' '}
+                {promo.minimumOrderAmount.toLocaleString('vi-VN')}đ
               </option>
             ))}
           </select>
@@ -270,7 +308,18 @@ export default function CheckoutConfirmModal({
               Thanh toán lại dùng mã đã áp dụng trên đơn hàng.
             </p>
           ) : selectedPromo ? (
-            <p className="mt-1.5 text-[11px] text-stone-500">{selectedPromo.description}</p>
+            selectedPromoEligible ? (
+              <p className="mt-1.5 text-[11px] text-stone-500">
+                {selectedPromo.description}
+              </p>
+            ) : (
+              <p className="mt-1.5 text-[11px] text-amber-800">
+                Chưa đủ điều kiện: đơn tối thiểu{' '}
+                {selectedPromo.minimumOrderAmount.toLocaleString('vi-VN')}đ.
+                Cần thêm {amountRemaining.toLocaleString('vi-VN')}đ. Mã chưa được
+                áp dụng.
+              </p>
+            )
           ) : null}
         </div>
 
@@ -355,10 +404,14 @@ export default function CheckoutConfirmModal({
                 <span>Tạm tính</span>
                 <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
               </div>
-              <div className="flex justify-between text-xs text-emerald-700">
-                <span>Giảm {selectedPromo.discountPercent}% ({selectedPromo.code})</span>
-                <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
-              </div>
+              {appliedPromo ? (
+                <div className="flex justify-between text-xs text-emerald-700">
+                  <span>
+                    Giảm {appliedPromo.discountPercent}% ({appliedPromo.code})
+                  </span>
+                  <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
+                </div>
+              ) : null}
             </>
           ) : null}
           <div className="flex justify-between items-center">
@@ -383,7 +436,7 @@ export default function CheckoutConfirmModal({
             type="button"
             onClick={() =>
               selectedMethod &&
-              onConfirm(selectedMethod, simulateFail, selectedPromo?.code)
+              onConfirm(selectedMethod, simulateFail, appliedPromo?.code)
             }
             disabled={loading || !selectedMethod}
             className="flex-1 py-2.5 rounded-xl bg-[#1b120d] text-white font-semibold text-xs hover:bg-[#2a1b12] shadow transition active:scale-[0.99] flex items-center justify-center gap-1.5 disabled:opacity-50"
