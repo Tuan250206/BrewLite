@@ -1,5 +1,9 @@
 import { Test, TestingModule } from '@nestjs/testing';
-import { PaymentStatus } from '@prisma/client';
+import {
+  LoyaltyTransactionStatus,
+  LoyaltyTransactionType,
+  PaymentStatus,
+} from '@prisma/client';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma.service';
 import { OrderStatus } from '../orders/order-status.enum';
@@ -11,6 +15,7 @@ describe('PaymentsService', () => {
   let paymentsService: PaymentsService;
 
   const transaction = {
+    $queryRaw: jest.fn(),
     payment: {
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -19,6 +24,14 @@ describe('PaymentsService', () => {
       updateMany: jest.fn(),
     },
     order: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    user: {
+      updateMany: jest.fn(),
+    },
+    loyaltyTransaction: {
+      create: jest.fn(),
       findFirst: jest.fn(),
       updateMany: jest.fn(),
     },
@@ -58,14 +71,22 @@ describe('PaymentsService', () => {
 
     paymentsService = module.get<PaymentsService>(PaymentsService);
     jest.clearAllMocks();
+    transaction.$queryRaw.mockResolvedValue([{ id: 'order-1' }]);
     prisma.$transaction.mockImplementation(
       (callback: (tx: typeof transaction) => Promise<unknown>) =>
         callback(transaction),
     );
+    transaction.user.updateMany.mockResolvedValue({ count: 1 });
+    transaction.loyaltyTransaction.updateMany.mockResolvedValue({ count: 1 });
   });
 
   it('creates a pending payment request through the gateway', async () => {
-    const order = { id: 'order-1', total: 12500 };
+    const order = {
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      total: 12500,
+      pointsRedeemed: 0,
+    };
     const email = { email: 'customer@gmail.com' };
     const payment = { id: 'payment-1' };
     const gatewaySession = {
@@ -128,6 +149,33 @@ describe('PaymentsService', () => {
         testCredentialHash: mockEmail.testCredentialHash,
       },
     });
+    const lockQuery = transaction.$queryRaw.mock.calls[0][0] as TemplateStringsArray;
+    expect(lockQuery.join('')).toContain('FOR UPDATE');
+    expect(transaction.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      transaction.payment.create.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not create a payment when redeemed points are not reserved', async () => {
+    transaction.payment.findUnique.mockResolvedValue(null);
+    transaction.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      total: 80000,
+      pointsRedeemed: 20,
+      user: { email: 'customer@gmail.com' },
+    });
+    transaction.loyaltyTransaction.findFirst.mockResolvedValue(null);
+
+    await expect(
+      paymentsService.processPayment(
+        'user-1',
+        { orderId: 'order-1', method: 'WALLET' },
+        'payment-key',
+      ),
+    ).rejects.toThrow('Điểm đổi chưa được giữ lại');
+    expect(transaction.payment.create).not.toHaveBeenCalled();
+    expect(gateway.initializePayment).not.toHaveBeenCalled();
   });
 
   it('immediately reports PAYMENT_FAILED when failure simulation is selected', async () => {
@@ -151,6 +199,8 @@ describe('PaymentsService', () => {
     transaction.payment.findUnique.mockResolvedValue(null);
     transaction.order.findFirst.mockResolvedValue({
       ...order,
+      status: OrderStatus.PENDING,
+      pointsRedeemed: 0,
       user: { email: 'customer@gmail.com' },
     });
     transaction.payment.create.mockResolvedValue({ id: 'payment-fail' });
@@ -211,6 +261,13 @@ describe('PaymentsService', () => {
       },
     };
     const dto: CreatePaymentDto = { orderId: 'order-1', method: 'WALLET' };
+    transaction.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      total: 12500,
+      pointsRedeemed: 0,
+      user: { email: 'customer@gmail.com' },
+    });
     gateway.createConfirmationEmail.mockReturnValue({
       tokenHash: 'refreshed-token',
       expiresAt: new Date(Date.now() + 60000),
@@ -240,6 +297,27 @@ describe('PaymentsService', () => {
         confirmationUrl: 'http://localhost',
       },
     });
+    expect(gateway.initializePayment).not.toHaveBeenCalled();
+  });
+
+  it('does not create a payment for a cancelled order', async () => {
+    transaction.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.CANCELLED,
+      total: 80000,
+      pointsRedeemed: 0,
+      user: { email: 'customer@gmail.com' },
+    });
+    transaction.payment.findUnique.mockResolvedValue(null);
+
+    await expect(
+      paymentsService.processPayment(
+        'user-1',
+        { orderId: 'order-1', method: 'WALLET' },
+        'payment-key',
+      ),
+    ).rejects.toThrow('đơn hàng đã hủy');
+    expect(transaction.payment.create).not.toHaveBeenCalled();
     expect(gateway.initializePayment).not.toHaveBeenCalled();
   });
 
@@ -359,6 +437,7 @@ describe('PaymentsService', () => {
       status: PaymentStatus.PENDING,
       order: {
         id: 'order-1',
+        userId: 'user-1',
         status: OrderStatus.PENDING,
         items: [{ productId: 'product-1', qty: 2 }],
       },
@@ -385,6 +464,329 @@ describe('PaymentsService', () => {
       where: { id: 'order-1', status: OrderStatus.PENDING },
       data: { status: OrderStatus.PAID },
     });
+    expect(transaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { loyaltyPoints: { increment: 1 } },
+    });
+    expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-1',
+        orderId: 'order-1',
+        paymentId: 'payment-1',
+        type: LoyaltyTransactionType.EARN,
+        status: LoyaltyTransactionStatus.POSTED,
+        pointsDelta: 1,
+        idempotencyKey: 'loyalty-earn:order-1',
+        earnedForOrderId: 'order-1',
+      },
+    });
+  });
+
+  it('does not award points for a duplicate successful webhook', async () => {
+    const webhook = {
+      eventId: 'duplicate-event',
+      transactionId: 'gateway-tx-1',
+      amount: 12500,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 12500,
+      status: PaymentStatus.PAID,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PAID,
+        items: [],
+      },
+    });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({ success: true, duplicate: true });
+    expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+  });
+
+  it('does not award points for a failed payment webhook', async () => {
+    const webhook = {
+      eventId: 'failed-event',
+      transactionId: 'gateway-tx-1',
+      amount: 12500,
+      status: 'PAYMENT_FAILED' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 12500,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+    });
+    expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+  });
+
+  it('releases and refunds reserved points when payment fails', async () => {
+    const webhook = {
+      eventId: 'failed-redeem-event',
+      transactionId: 'gateway-tx-1',
+      amount: 80000,
+      status: 'PAYMENT_FAILED' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    const reservation = {
+      id: 'redeem-1',
+      userId: 'user-1',
+      pointsDelta: -20,
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 80000,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+        pointsRedeemed: 20,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+    transaction.loyaltyTransaction.findFirst.mockResolvedValue(reservation);
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PAYMENT_FAILED,
+    });
+    expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'redeem-1',
+        status: LoyaltyTransactionStatus.RESERVED,
+      },
+      data: { status: LoyaltyTransactionStatus.RELEASED },
+    });
+    expect(transaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { loyaltyPoints: { increment: 20 } },
+    });
+    expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-1',
+        orderId: 'order-1',
+        paymentId: 'payment-1',
+        type: LoyaltyTransactionType.REDEEM_REFUND,
+        status: LoyaltyTransactionStatus.POSTED,
+        pointsDelta: 20,
+        idempotencyKey: 'loyalty-refund:redeem-1',
+        reversesTransactionId: 'redeem-1',
+      },
+    });
+  });
+
+  it('confirms a redemption reservation when payment succeeds', async () => {
+    const webhook = {
+      eventId: 'paid-redeem-event',
+      transactionId: 'gateway-tx-1',
+      amount: 80000,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 80000,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+        pointsRedeemed: 20,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+    transaction.loyaltyTransaction.findFirst.mockResolvedValue({
+      id: 'redeem-1',
+      userId: 'user-1',
+      pointsDelta: -20,
+    });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({ success: true, status: PaymentStatus.PAID });
+    expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'redeem-1',
+        status: LoyaltyTransactionStatus.RESERVED,
+      },
+      data: { status: LoyaltyTransactionStatus.POSTED },
+    });
+    expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          type: LoyaltyTransactionType.EARN,
+        }),
+      }),
+    );
+  });
+
+  it('does not refund points again for a duplicate failed webhook', async () => {
+    const webhook = {
+      eventId: 'duplicate-failed-event',
+      transactionId: 'gateway-tx-1',
+      amount: 80000,
+      status: 'PAYMENT_FAILED' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 80000,
+      status: PaymentStatus.PAYMENT_FAILED,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PAYMENT_FAILED,
+        pointsRedeemed: 20,
+        items: [],
+      },
+    });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({ success: true, duplicate: true });
+    expect(transaction.loyaltyTransaction.findFirst).not.toHaveBeenCalled();
+    expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+  });
+
+  it('rolls back payment failure when refund ledger creation fails', async () => {
+    const webhook = {
+      eventId: 'refund-error-event',
+      transactionId: 'gateway-tx-1',
+      amount: 80000,
+      status: 'PAYMENT_FAILED' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 80000,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+        pointsRedeemed: 20,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+    transaction.loyaltyTransaction.findFirst.mockResolvedValue({
+      id: 'redeem-1',
+      userId: 'user-1',
+      pointsDelta: -20,
+    });
+    transaction.loyaltyTransaction.create.mockRejectedValue(
+      new Error('Refund ledger unavailable'),
+    );
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).rejects.toThrow('Refund ledger unavailable');
+    expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalled();
+    expect(transaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { loyaltyPoints: { increment: 20 } },
+    });
+  });
+
+  it('rolls back payment confirmation when loyalty recording fails', async () => {
+    const webhook = {
+      eventId: 'loyalty-error-event',
+      transactionId: 'gateway-tx-1',
+      amount: 25000,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 25000,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+    transaction.loyaltyTransaction.create.mockRejectedValue(
+      new Error('Loyalty ledger unavailable'),
+    );
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).rejects.toThrow('Loyalty ledger unavailable');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(transaction.payment.updateMany).toHaveBeenCalled();
+    expect(transaction.order.updateMany).toHaveBeenCalled();
+    expect(transaction.user.updateMany).toHaveBeenCalled();
+  });
+
+  it('does not award points when the order has no valid user', async () => {
+    const webhook = {
+      eventId: 'anonymous-order-event',
+      transactionId: 'gateway-tx-1',
+      amount: 12500,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 12500,
+      status: PaymentStatus.PENDING,
+      order: {
+        id: 'order-1',
+        userId: null,
+        status: OrderStatus.PENDING,
+        items: [],
+      },
+    });
+    transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    transaction.order.updateMany.mockResolvedValue({ count: 1 });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).resolves.toMatchObject({ success: true, status: PaymentStatus.PAID });
+    expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
   });
 
   it('rejects unsigned webhook requests', async () => {

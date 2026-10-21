@@ -176,6 +176,7 @@ export default function Home() {
     method: 'WALLET' | 'CARD',
     simulateFail: boolean,
     promotionCode?: string,
+    pointsRedeemed = 0,
   ) => {
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -196,6 +197,7 @@ export default function Home() {
             qty: item.quantity,
           })),
           promotionCode: promotionCode || undefined,
+          pointsRedeemed,
         };
 
         const orderRes = await fetch('http://localhost:3001/orders', {

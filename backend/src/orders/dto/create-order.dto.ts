@@ -57,6 +57,12 @@ export class CreateOrderDto {
   @Type(() => CreateOrderItemDto)
   items!: CreateOrderItemDto[];
 
+  @ApiPropertyOptional({ type: Number, minimum: 0, default: 0, example: 10 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  pointsRedeemed = 0;
+
   @ApiPropertyOptional({ example: 'BREW10' })
   @IsOptional()
   @IsString()

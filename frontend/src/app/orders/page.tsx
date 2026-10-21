@@ -83,13 +83,12 @@ export default function OrdersPage() {
   const handleCancelOrder = async (orderId: string) => {
     try {
       const token = getToken();
-      const res = await fetch(`http://localhost:3001/orders/${orderId}/status`, {
+      const res = await fetch(`http://localhost:3001/orders/${orderId}/cancel`, {
         method: 'PATCH',
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${token}`,
         },
-        body: JSON.stringify({ status: 'CANCELLED' }),
       });
 
       if (!res.ok) {

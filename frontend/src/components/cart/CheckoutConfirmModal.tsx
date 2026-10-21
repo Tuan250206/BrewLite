@@ -39,6 +39,7 @@ interface CheckoutConfirmModalProps {
     method: 'WALLET' | 'CARD',
     simulateFail: boolean,
     promotionCode?: string,
+    pointsRedeemed?: number,
   ) => void;
   items: CartItem[];
   totalPrice: number;
@@ -68,6 +69,7 @@ export default function CheckoutConfirmModal({
   const [currentLoyaltyPoints, setCurrentLoyaltyPoints] = useState<number | null>(
     null,
   );
+  const [selectedPoints, setSelectedPoints] = useState(0);
   const loyaltyRequestId = useRef(0);
 
   useEffect(() => {
@@ -213,33 +215,75 @@ export default function CheckoutConfirmModal({
     };
   }, [isOpen]);
 
-  if (!isOpen) return null;
-
   const selectedPromo = promotions.find((promo) => promo.id === selectedPromoId);
   const selectedPromoEligible =
     selectedPromo !== undefined &&
     totalPrice >= selectedPromo.minimumOrderAmount;
   const appliedPromo = selectedPromoEligible ? selectedPromo : undefined;
+
+  useEffect(() => {
+    if (selectedPromoId && !selectedPromoEligible) {
+      setSelectedPromoId('');
+    }
+  }, [selectedPromoEligible, selectedPromoId]);
+
   const discountAmount = appliedPromo
     ? Math.round((totalPrice * appliedPromo.discountPercent) / 100)
     : 0;
   const displayTotal = Math.max(0, totalPrice - discountAmount);
+  const maximumRedeemablePoints = Math.min(
+    currentLoyaltyPoints ?? 0,
+    Math.floor((displayTotal * 0.5) / 1000),
+  );
+  const cartSignature = items
+    .map((item) => `${item.productId}:${item.quantity}:${item.unitPrice}`)
+    .join('|');
+
+  useEffect(() => {
+    setSelectedPoints((currentPoints) =>
+      currentPoints > 0 &&
+      (loyaltyPointsStatus !== 'loaded' ||
+        currentPoints < 10 ||
+        currentPoints > maximumRedeemablePoints)
+        ? 0
+        : currentPoints,
+    );
+  }, [
+    cartSignature,
+    displayTotal,
+    loyaltyPointsStatus,
+    maximumRedeemablePoints,
+    selectedPromoId,
+  ]);
+
+  const pointsSelectionValid =
+    selectedPoints === 0 ||
+    (loyaltyPointsStatus === 'loaded' &&
+      Number.isInteger(selectedPoints) &&
+      selectedPoints >= 10 &&
+      selectedPoints <= maximumRedeemablePoints);
+  const appliedPoints = pointsSelectionValid ? selectedPoints : 0;
+  const loyaltyDiscount = appliedPoints * 1000;
+  const totalAfterLoyalty = Math.max(0, displayTotal - loyaltyDiscount);
   const amountRemaining = selectedPromo
     ? Math.max(0, selectedPromo.minimumOrderAmount - totalPrice)
     : 0;
 
+  if (!isOpen) return null;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-      <div className="relative w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl border border-stone-200 animate-in fade-in zoom-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden bg-black/60 backdrop-blur-sm p-2 sm:p-4">
+      <div className="relative flex max-h-[calc(100dvh-1rem)] min-h-0 w-full max-w-md flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl animate-in fade-in zoom-in duration-200 sm:max-h-[calc(100dvh-2rem)]">
         <button
           onClick={onClose}
           disabled={loading}
-          className="absolute right-4 top-4 text-stone-400 hover:text-stone-700 disabled:opacity-50"
+          className="absolute right-4 top-4 z-10 text-stone-400 hover:text-stone-700 disabled:opacity-50"
         >
           <X className="w-5 h-5" />
         </button>
 
-        <div className="text-center mb-4">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 pb-3 pt-6">
+        <div className="text-center mb-4 pr-6">
           <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-700 flex items-center justify-center mx-auto mb-2">
             <CreditCard className="w-6 h-6" />
           </div>
@@ -292,14 +336,26 @@ export default function CheckoutConfirmModal({
                 ? 'Đang tải mã giảm giá...'
                 : promotions.length === 0
                   ? 'Không có mã giảm giá còn hạn'
-                  : 'Không dùng mã giảm giá'}
+                  : 'Không sử dụng mã giảm giá'}
             </option>
-            {promotions.map((promo) => (
-              <option key={promo.id} value={promo.id}>
-                {promo.code} — giảm {promo.discountPercent}% — đơn tối thiểu{' '}
-                {promo.minimumOrderAmount.toLocaleString('vi-VN')}đ
-              </option>
-            ))}
+            {promotions.map((promo) => {
+              const eligible = totalPrice >= promo.minimumOrderAmount;
+              const amountNeeded = promo.minimumOrderAmount - totalPrice;
+
+              return (
+                <option
+                  key={promo.id}
+                  value={promo.id}
+                  disabled={!eligible}
+                >
+                  {promo.code} — giảm {promo.discountPercent}% — đơn tối thiểu{' '}
+                  {promo.minimumOrderAmount.toLocaleString('vi-VN')}đ
+                  {!eligible
+                    ? ` — cần thêm ${amountNeeded.toLocaleString('vi-VN')}đ`
+                    : ''}
+                </option>
+              );
+            })}
           </select>
           {promotionsError ? (
             <p className="mt-1.5 text-[11px] text-red-600">{promotionsError}</p>
@@ -342,8 +398,48 @@ export default function CheckoutConfirmModal({
             </span>
           </div>
           <p className="mt-1 text-[11px] text-stone-500">
-            Số điểm từ lần đăng nhập gần nhất, có thể chưa được cập nhật theo thời gian thực.
+            Số dư được tải mới khi mở Checkout.
           </p>
+          <label
+            htmlFor="loyalty-points"
+            className="mt-3 flex items-center justify-between gap-3 text-xs font-semibold text-stone-700"
+          >
+            <span>Điểm muốn sử dụng</span>
+            <input
+              id="loyalty-points"
+              type="number"
+              min={0}
+              max={maximumRedeemablePoints}
+              step={1}
+              value={selectedPoints}
+              onChange={(event) =>
+                setSelectedPoints(
+                  event.target.value === '' ? 0 : Number(event.target.value),
+                )
+              }
+              disabled={
+                loading ||
+                lockPromotion ||
+                loyaltyPointsStatus !== 'loaded' ||
+                maximumRedeemablePoints < 10
+              }
+              className="w-28 rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-right text-xs font-medium outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 disabled:bg-stone-100 disabled:text-stone-400"
+            />
+          </label>
+          <p className="mt-1 text-[11px] text-stone-500">
+            1 điểm giảm 1.000đ. Có thể dùng từ 10 điểm; tối đa{' '}
+            {maximumRedeemablePoints.toLocaleString('vi-VN')} điểm cho đơn này.
+          </p>
+          {selectedPoints > 0 && !pointsSelectionValid ? (
+            <p className="mt-1 text-[11px] text-amber-800">
+              Số điểm không hợp lệ hoặc vượt số dư/giới hạn. Điểm sẽ không được áp dụng.
+            </p>
+          ) : null}
+          {lockPromotion ? (
+            <p className="mt-1 text-[11px] text-stone-500">
+              Không thể thay đổi điểm của đơn hàng đã tạo.
+            </p>
+          ) : null}
         </div>
 
         {/* Lựa chọn phương thức thanh toán */}
@@ -397,27 +493,32 @@ export default function CheckoutConfirmModal({
           </span>
         </label>
 
-        <div className="mb-5 space-y-1.5 px-1">
-          {selectedPromo ? (
-            <>
-              <div className="flex justify-between text-xs text-stone-500">
-                <span>Tạm tính</span>
-                <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
-              </div>
-              {appliedPromo ? (
-                <div className="flex justify-between text-xs text-emerald-700">
-                  <span>
-                    Giảm {appliedPromo.discountPercent}% ({appliedPromo.code})
-                  </span>
-                  <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
-                </div>
-              ) : null}
-            </>
+        </div>
+
+        <div className="shrink-0 border-t border-stone-100 bg-white px-6 pb-6 pt-3">
+        <div className="mb-3 space-y-1.5 px-1">
+          <div className="flex justify-between text-xs text-stone-500">
+            <span>Tạm tính</span>
+            <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
+          </div>
+          {appliedPromo ? (
+            <div className="flex justify-between text-xs text-emerald-700">
+              <span>
+                Giảm {appliedPromo.discountPercent}% ({appliedPromo.code})
+              </span>
+              <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
+            </div>
+          ) : null}
+          {appliedPoints > 0 ? (
+            <div className="flex justify-between text-xs text-emerald-700">
+              <span>Đổi {appliedPoints.toLocaleString('vi-VN')} điểm</span>
+              <span>-{loyaltyDiscount.toLocaleString('vi-VN')}đ</span>
+            </div>
           ) : null}
           <div className="flex justify-between items-center">
             <span className="text-sm font-medium text-stone-600">Tổng thanh toán:</span>
             <span className="text-lg font-black text-amber-800">
-              {displayTotal.toLocaleString('vi-VN')}đ
+              {totalAfterLoyalty.toLocaleString('vi-VN')}đ
             </span>
           </div>
         </div>
@@ -436,7 +537,12 @@ export default function CheckoutConfirmModal({
             type="button"
             onClick={() =>
               selectedMethod &&
-              onConfirm(selectedMethod, simulateFail, appliedPromo?.code)
+              onConfirm(
+                selectedMethod,
+                simulateFail,
+                appliedPromo?.code,
+                appliedPoints,
+              )
             }
             disabled={loading || !selectedMethod}
             className="flex-1 py-2.5 rounded-xl bg-[#1b120d] text-white font-semibold text-xs hover:bg-[#2a1b12] shadow transition active:scale-[0.99] flex items-center justify-center gap-1.5 disabled:opacity-50"
@@ -444,6 +550,7 @@ export default function CheckoutConfirmModal({
             <CheckCircle className="w-4 h-4 text-emerald-400" />
             <span>{loading ? 'Đang xử lý...' : 'Thanh toán ngay'}</span>
           </button>
+        </div>
         </div>
       </div>
     </div>

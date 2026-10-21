@@ -4,7 +4,12 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import {
+  LoyaltyTransactionStatus,
+  LoyaltyTransactionType,
+  PaymentStatus,
+  Prisma,
+} from '@prisma/client';
 import { PrismaService } from '../prisma.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
@@ -83,19 +88,69 @@ export class OrdersService {
       const discountAmount = appliedPromotion
         ? Math.round((subtotal * appliedPromotion.discountPercent) / 100)
         : 0;
-      const total = Math.max(0, subtotal - discountAmount);
+      const totalAfterPromotion = Math.max(0, subtotal - discountAmount);
+      const pointsRedeemed = dto.pointsRedeemed ?? 0;
 
-      return transaction.order.create({
+      if (!Number.isInteger(pointsRedeemed) || pointsRedeemed < 0) {
+        throw new BadRequestException(
+          'Số điểm sử dụng phải là số nguyên không âm',
+        );
+      }
+      if (pointsRedeemed > 0 && pointsRedeemed < 10) {
+        throw new BadRequestException(
+          'Cần sử dụng tối thiểu 10 điểm mỗi lần đổi',
+        );
+      }
+      const maximumRedeemablePoints = Math.floor(
+        (totalAfterPromotion * 0.5) / 1000,
+      );
+      if (pointsRedeemed > maximumRedeemablePoints) {
+        throw new BadRequestException(
+          'Số điểm sử dụng vượt quá giới hạn 50% tổng tiền sau khuyến mãi',
+        );
+      }
+
+      const total = totalAfterPromotion - pointsRedeemed * 1000;
+      if (pointsRedeemed > 0) {
+        const balanceUpdate = await transaction.user.updateMany({
+          where: {
+            id: userId,
+            loyaltyPoints: { gte: pointsRedeemed },
+          },
+          data: { loyaltyPoints: { decrement: pointsRedeemed } },
+        });
+        if (balanceUpdate.count !== 1) {
+          throw new BadRequestException('Số dư điểm thưởng không đủ');
+        }
+      }
+
+      const order = await transaction.order.create({
         data: {
           userId,
           status: OrderStatus.PENDING,
           total,
           promotionCode: appliedPromotion?.code ?? null,
           promoDiscount: discountAmount,
+          pointsRedeemed,
           items: { create: orderItems },
         },
         include: { items: true },
       });
+
+      if (pointsRedeemed > 0) {
+        await transaction.loyaltyTransaction.create({
+          data: {
+            userId,
+            orderId: order.id,
+            type: LoyaltyTransactionType.REDEEM,
+            status: LoyaltyTransactionStatus.RESERVED,
+            pointsDelta: -pointsRedeemed,
+            idempotencyKey: `loyalty-redeem:${order.id}`,
+          },
+        });
+      }
+
+      return order;
     });
   }
 
@@ -117,42 +172,175 @@ export class OrdersService {
     });
   }
 
-  async updateStatus(userId: string, orderId: string, status: OrderStatus) {
-    const order = await this.prisma.order.findFirst({
-      where: { id: orderId, userId },
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found');
+  async updateStatus(orderId: string, status: OrderStatus) {
+    const operationalStatuses = [
+      OrderStatus.PREPARING,
+      OrderStatus.READY,
+      OrderStatus.COMPLETED,
+    ];
+    if (!operationalStatuses.includes(status)) {
+      throw new BadRequestException(
+        'Order status can only be changed to an operational status',
+      );
     }
 
-    // Kiểm tra tính hợp lệ của việc chuyển đổi trạng thái (VD: PAID -> CANCELLED)
-    assertTransition(order.status as OrderStatus, status);
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await transaction.order.findUnique({
+        where: { id: orderId },
+        include: {
+          payments: {
+            where: { status: PaymentStatus.PAID },
+            select: { id: true },
+            take: 1,
+          },
+        },
+      });
 
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status },
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+
+      assertTransition(order.status as OrderStatus, status);
+
+      if (order.payments.length === 0) {
+        throw new BadRequestException(
+          'Không thể xử lý đơn hàng khi chưa có thanh toán hợp lệ',
+        );
+      }
+
+      const result = await transaction.order.updateMany({
+        where: { id: orderId, status: order.status },
+        data: { status },
+      });
+
+      if (result.count !== 1) {
+        throw new ConflictException(
+          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
+        );
+      }
+
+      return transaction.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
     });
   }
   async cancel(userId: string, orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-    });
+    return this.prisma.$transaction(async (transaction) => {
+      const lockedOrders = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE
+      `;
+      if (lockedOrders.length === 0) {
+        throw new NotFoundException('Không tìm thấy đơn hàng');
+      }
 
-    if (!order) {
-      throw new NotFoundException('Không tìm thấy đơn hàng');
-    }
+      const order = await transaction.order.findUnique({
+        where: { id: orderId },
+      });
+      if (!order) {
+        throw new NotFoundException('Không tìm thấy đơn hàng');
+      }
 
-    if (order.userId !== userId) {
-      throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
-    }
+      if (order.userId !== userId) {
+        throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
+      }
+      if (order.status === OrderStatus.PAID) {
+        throw new BadRequestException(
+          'Không thể hủy đơn hàng đã thanh toán',
+        );
+      }
 
-    // Kiểm tra chuyển trạng thái hợp lệ thông qua assertTransition
-    assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
+      assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
 
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.CANCELLED },
+      const unresolvedPayment = await transaction.payment.findFirst({
+        where: {
+          orderId,
+          status: { in: [PaymentStatus.PENDING, PaymentStatus.PAID] },
+        },
+        select: { id: true, status: true },
+      });
+      if (unresolvedPayment) {
+        throw new ConflictException(
+          'Không thể hủy đơn hàng khi giao dịch thanh toán đang chờ hoặc đã thành công',
+        );
+      }
+
+      if (order.pointsRedeemed > 0) {
+        const reservation = await transaction.loyaltyTransaction.findFirst({
+          where: { orderId, type: LoyaltyTransactionType.REDEEM },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          include: { reversedBy: { select: { id: true } } },
+        });
+        if (
+          !reservation ||
+          reservation.status === LoyaltyTransactionStatus.POSTED ||
+          reservation.userId !== userId ||
+          reservation.pointsDelta !== -order.pointsRedeemed
+        ) {
+          throw new ConflictException(
+            'Không tìm thấy điểm đã giữ hợp lệ để hoàn cho đơn hàng',
+          );
+        }
+
+        if (reservation.status === LoyaltyTransactionStatus.RESERVED) {
+          const released =
+            await transaction.loyaltyTransaction.updateMany({
+              where: {
+                id: reservation.id,
+                status: LoyaltyTransactionStatus.RESERVED,
+              },
+              data: { status: LoyaltyTransactionStatus.RELEASED },
+            });
+          if (released.count !== 1) {
+            throw new ConflictException(
+              'Điểm giữ của đơn hàng vừa được xử lý bởi yêu cầu khác',
+            );
+          }
+
+          const balanceUpdate = await transaction.user.updateMany({
+            where: { id: reservation.userId },
+            data: { loyaltyPoints: { increment: -reservation.pointsDelta } },
+          });
+          if (balanceUpdate.count !== 1) {
+            throw new ConflictException(
+              'Không thể hoàn điểm đã giữ cho khách hàng',
+            );
+          }
+
+          await transaction.loyaltyTransaction.create({
+            data: {
+              userId: reservation.userId,
+              orderId,
+              type: LoyaltyTransactionType.REDEEM_REFUND,
+              status: LoyaltyTransactionStatus.POSTED,
+              pointsDelta: -reservation.pointsDelta,
+              idempotencyKey: `loyalty-refund:${reservation.id}`,
+              reversesTransactionId: reservation.id,
+            },
+          });
+        } else if (!reservation.reversedBy) {
+          throw new ConflictException(
+            'Lịch sử hoàn điểm của đơn hàng không nhất quán',
+          );
+        }
+      }
+
+      const update = await transaction.order.updateMany({
+        where: {
+          id: orderId,
+          userId,
+          status: order.status,
+        },
+        data: { status: OrderStatus.CANCELLED },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
+        );
+      }
+
+      return transaction.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
     });
   }
 
@@ -199,6 +387,55 @@ export class OrdersService {
         throw new ConflictException(
           'Đơn hàng vừa được xử lý bởi yêu cầu khác',
         );
+      }
+
+      if (nextStatus === OrderStatus.PENDING && order.pointsRedeemed > 0) {
+        const previousReservation =
+          await transaction.loyaltyTransaction.findFirst({
+            where: {
+              orderId,
+              type: LoyaltyTransactionType.REDEEM,
+            },
+            orderBy: { createdAt: 'desc' },
+          });
+        if (
+          !previousReservation ||
+          previousReservation.status !== LoyaltyTransactionStatus.RELEASED
+        ) {
+          throw new ConflictException(
+            'Điểm của đơn hàng chưa được hoàn để có thể thử lại',
+          );
+        }
+
+        const balanceUpdate = await transaction.user.updateMany({
+          where: {
+            id: userId,
+            loyaltyPoints: { gte: order.pointsRedeemed },
+          },
+          data: { loyaltyPoints: { decrement: order.pointsRedeemed } },
+        });
+        if (balanceUpdate.count !== 1) {
+          throw new BadRequestException(
+            'Số dư điểm thưởng không đủ để thử lại thanh toán',
+          );
+        }
+
+        const reservationCount = await transaction.loyaltyTransaction.count({
+          where: {
+            orderId,
+            type: LoyaltyTransactionType.REDEEM,
+          },
+        });
+        await transaction.loyaltyTransaction.create({
+          data: {
+            userId,
+            orderId,
+            type: LoyaltyTransactionType.REDEEM,
+            status: LoyaltyTransactionStatus.RESERVED,
+            pointsDelta: -order.pointsRedeemed,
+            idempotencyKey: `loyalty-redeem:${orderId}:${reservationCount + 1}`,
+          },
+        });
       }
 
       return transaction.order.findUniqueOrThrow({

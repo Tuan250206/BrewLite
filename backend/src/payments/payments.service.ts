@@ -6,7 +6,12 @@ import {
 import { PrismaService } from '../prisma.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { MockPaymentGatewayService } from './mock-payment-gateway.service';
-import { PaymentStatus, Prisma } from '@prisma/client';
+import {
+  LoyaltyTransactionStatus,
+  LoyaltyTransactionType,
+  PaymentStatus,
+  Prisma,
+} from '@prisma/client';
 import { InventoryService } from '../inventory/inventory.service';
 import { OrderStatus } from '../orders/order-status.enum';
 import { randomUUID } from 'node:crypto';
@@ -45,6 +50,34 @@ export class PaymentsService {
     let paymentResult: PaymentProcessResult;
     try {
       paymentResult = await this.prisma.$transaction(async (transaction) => {
+        const lockedOrders = await transaction.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Order"
+          WHERE "id" = ${dto.orderId} AND "userId" = ${userId}
+          FOR UPDATE
+        `;
+        if (lockedOrders.length === 0) {
+          throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
+        }
+
+        const order = await transaction.order.findFirst({
+          where: { id: dto.orderId, userId },
+          select: {
+            id: true,
+            status: true,
+            total: true,
+            pointsRedeemed: true,
+            user: { select: { email: true } },
+          },
+        });
+        if (!order || !order.user?.email) {
+          throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
+        }
+        if (order.status === OrderStatus.CANCELLED) {
+          throw new ConflictException(
+            'Không thể tạo thanh toán cho đơn hàng đã hủy',
+          );
+        }
+
         const existingPayment = await transaction.payment.findUnique({
           where: { idempotencyKey },
           include: {
@@ -62,17 +95,21 @@ export class PaymentsService {
           return this.replayExistingPayment(existingPayment, userId, dto);
         }
 
-        const order = await transaction.order.findFirst({
-          where: { id: dto.orderId, userId },
-          select: {
-            id: true,
-            total: true,
-            user: { select: { email: true } },
-          },
-        });
-
-        if (!order || !order.user?.email) {
-          throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
+        if (order.pointsRedeemed > 0) {
+          const reservation =
+            await transaction.loyaltyTransaction.findFirst({
+              where: {
+                orderId: order.id,
+                type: LoyaltyTransactionType.REDEEM,
+                status: LoyaltyTransactionStatus.RESERVED,
+              },
+              select: { id: true },
+            });
+          if (!reservation) {
+            throw new ConflictException(
+              'Điểm đổi chưa được giữ lại cho đơn hàng',
+            );
+          }
         }
 
         const payment = await transaction.payment.create({
@@ -286,7 +323,9 @@ export class PaymentsService {
           order: {
             select: {
               id: true,
+              userId: true,
               status: true,
+              pointsRedeemed: true,
               items: { select: { productId: true, qty: true } },
             },
           },
@@ -351,6 +390,98 @@ export class PaymentsService {
         throw new ConflictException(
           'Giao dịch vừa được xử lý bởi yêu cầu khác',
         );
+      }
+
+      if (payment.order.pointsRedeemed > 0) {
+        const reservation = await transaction.loyaltyTransaction.findFirst({
+          where: {
+            orderId: payment.order.id,
+            type: LoyaltyTransactionType.REDEEM,
+            status: LoyaltyTransactionStatus.RESERVED,
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (!reservation) {
+          throw new ConflictException(
+            'Không tìm thấy điểm đã giữ cho đơn hàng',
+          );
+        }
+
+        if (nextStatus === PaymentStatus.PAID) {
+          const reservationUpdate =
+            await transaction.loyaltyTransaction.updateMany({
+              where: {
+                id: reservation.id,
+                status: LoyaltyTransactionStatus.RESERVED,
+              },
+              data: { status: LoyaltyTransactionStatus.POSTED },
+            });
+          if (reservationUpdate.count !== 1) {
+            throw new ConflictException(
+              'Điểm giữ của đơn hàng vừa được xử lý bởi yêu cầu khác',
+            );
+          }
+        } else {
+          const reservationUpdate =
+            await transaction.loyaltyTransaction.updateMany({
+              where: {
+                id: reservation.id,
+                status: LoyaltyTransactionStatus.RESERVED,
+              },
+              data: { status: LoyaltyTransactionStatus.RELEASED },
+            });
+          if (reservationUpdate.count !== 1) {
+            throw new ConflictException(
+              'Điểm giữ của đơn hàng vừa được xử lý bởi yêu cầu khác',
+            );
+          }
+
+          const balanceUpdate = await transaction.user.updateMany({
+            where: { id: reservation.userId },
+            data: { loyaltyPoints: { increment: -reservation.pointsDelta } },
+          });
+          if (balanceUpdate.count !== 1) {
+            throw new ConflictException(
+              'Không thể hoàn điểm đã giữ cho khách hàng',
+            );
+          }
+
+          await transaction.loyaltyTransaction.create({
+            data: {
+              userId: reservation.userId,
+              orderId: payment.order.id,
+              paymentId: payment.id,
+              type: LoyaltyTransactionType.REDEEM_REFUND,
+              status: LoyaltyTransactionStatus.POSTED,
+              pointsDelta: -reservation.pointsDelta,
+              idempotencyKey: `loyalty-refund:${reservation.id}`,
+              reversesTransactionId: reservation.id,
+            },
+          });
+        }
+      }
+
+      if (nextStatus === PaymentStatus.PAID && payment.order.userId) {
+        const points = Math.floor(payment.amount / 10000);
+        const userUpdate = await transaction.user.updateMany({
+          where: { id: payment.order.userId },
+          data: { loyaltyPoints: { increment: points } },
+        });
+
+        if (userUpdate.count === 1) {
+          await transaction.loyaltyTransaction.create({
+            data: {
+              userId: payment.order.userId,
+              orderId: payment.order.id,
+              paymentId: payment.id,
+              type: LoyaltyTransactionType.EARN,
+              status: LoyaltyTransactionStatus.POSTED,
+              pointsDelta: points,
+              idempotencyKey: `loyalty-earn:${payment.order.id}`,
+              earnedForOrderId: payment.order.id,
+            },
+          });
+        }
       }
 
       return {

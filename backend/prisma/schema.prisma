@@ -29,6 +29,19 @@ enum UserRole {
   STAFF
 }
 
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  REDEEM_REFUND
+  EARN_REVERSAL
+}
+
+enum LoyaltyTransactionStatus {
+  RESERVED
+  POSTED
+  RELEASED
+}
+
 // Thực thể User (Mục 12.2 & Task 7)
 model User {
   id             String   @id @default(uuid())
@@ -38,6 +51,7 @@ model User {
   loyaltyPoints  Int      @default(0)
   createdAt      DateTime @default(now())
   orders         Order[]
+  loyaltyTransactions LoyaltyTransaction[]
 }
 
 model Promotion {
@@ -75,6 +89,8 @@ model Order {
   createdAt      DateTime    @default(now())
   items          OrderItem[]
   payments       Payment[]
+  loyaltyTransactions LoyaltyTransaction[] @relation("OrderLoyaltyTransactions")
+  earnedLoyaltyTransaction LoyaltyTransaction? @relation("OrderEarnedLoyalty")
 }
 
 // Thực thể OrderItem (Mục 12.2 & Task 4, 5)
@@ -106,7 +122,33 @@ model Payment {
   testAccount           String?
   testCredentialHash    String?
   createdAt             DateTime      @default(now())
+  loyaltyTransactions   LoyaltyTransaction[]
 
   @@index([confirmationTokenHash])
   @@index([providerTransactionId])
+}
+
+model LoyaltyTransaction {
+  id                    String                   @id @default(uuid())
+  userId                String
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId               String?
+  order                 Order?                   @relation("OrderLoyaltyTransactions", fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId             String?
+  payment               Payment?                 @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  type                  LoyaltyTransactionType
+  status                LoyaltyTransactionStatus
+  pointsDelta           Int
+  idempotencyKey        String                   @unique
+  reversesTransactionId String?                  @unique
+  reversesTransaction   LoyaltyTransaction?      @relation("LoyaltyTransactionReversal", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversedBy            LoyaltyTransaction?      @relation("LoyaltyTransactionReversal")
+  earnedForOrderId      String?                  @unique
+  earnedForOrder        Order?                   @relation("OrderEarnedLoyalty", fields: [earnedForOrderId], references: [id], onDelete: Restrict)
+  createdAt             DateTime                 @default(now())
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([type, status])
 }
