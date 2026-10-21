@@ -5,27 +5,39 @@ const prisma = new PrismaClient();
 async function main() {
   const products = [
     {
-      name: 'Cà phê sữa',
-      price: 35000,
-      imageUrl: '/images/ca-phe-sua.jpg',
+      name: 'Brew Latte',
+      price: 59000,
+      imageUrl: '/images/brew-latte.png',
       stock: 20,
     },
     {
-      name: 'Americano',
-      price: 40000,
-      imageUrl: '/images/americano.jpg',
+      name: 'Caramel Cold Brew',
+      price: 65000,
+      imageUrl: '/images/caramel-cold-brew.png',
       stock: 20,
     },
     {
-      name: 'Cappuccino',
-      price: 45000,
-      imageUrl: '/images/cappuccino.jpg',
+      name: 'Vanilla Matcha',
+      price: 61000,
+      imageUrl: '/images/vanilla-matcha.png',
       stock: 20,
     },
     {
-      name: 'Trà đào',
-      price: 39000,
-      imageUrl: '/images/tra-dao.jpg',
+      name: 'Berry Fizz',
+      price: 55000,
+      imageUrl: '/images/berry-fizz.png',
+      stock: 20,
+    },
+    {
+      name: 'Mocha Freeze',
+      price: 69000,
+      imageUrl: '/images/mocha-freeze.png',
+      stock: 20,
+    },
+    {
+      name: 'Citrus Bloom',
+      price: 57000,
+      imageUrl: '/images/citrus-bloom.png',
       stock: 20,
     },
   ];
@@ -50,7 +62,7 @@ async function main() {
         });
     }
     }
-    console.log('Đã thêm 4 sản phẩm mẫu');
+    console.log('Đã thêm 6 sản phẩm mẫu');
 }
 
 main()

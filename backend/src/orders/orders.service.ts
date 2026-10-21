@@ -6,7 +6,11 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { InventoryService } from '../inventory/inventory.service';
-import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
+import {
+  CreateOrderDto,
+  ProductSize,
+  ToppingType,
+} from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { assertTransition } from './order-state-machine';
 
@@ -56,20 +60,29 @@ export class OrdersService {
         }
 
         const sizeModifier = SIZE_MODIFIERS[item.size] ?? 0;
-        const toppingPrice = item.topping && item.topping.length > 0 ? item.topping.reduce((sum, t) => sum + (TOPPING_PRICES[t] ?? 0), 0) : 0;
-        const unitPrice = Math.max(0, product.price + sizeModifier + toppingPrice);
+        const toppingPrice =
+          item.topping && item.topping.length > 0
+            ? item.topping.reduce((sum, t) => sum + (TOPPING_PRICES[t] ?? 0), 0)
+            : 0;
+        const unitPrice = Math.max(
+          0,
+          product.price + sizeModifier + toppingPrice,
+        );
 
         return {
           productId: product.id,
           size: item.size,
-          topping: item.topping && item.topping.length > 0 ? item.topping.join(', ') : null,
+          topping:
+            item.topping && item.topping.length > 0
+              ? item.topping.join(', ')
+              : null,
           qty: item.qty,
           lineTotal: unitPrice * item.qty,
         };
       });
 
-      // Reserve stock with the same transaction that creates the order.
-      // If reservation or order creation fails, PostgreSQL rolls back both.
+      // Reserve stock in the same transaction that creates the order.
+      // If reservation fails, this transaction rolls back and no order is created.
       await this.inventoryService.reserveStockInTransaction(
         transaction,
         dto.items.map(({ productId, qty }) => ({ productId, qty })),
@@ -175,9 +188,7 @@ export class OrdersService {
       });
 
       if (result.count !== 1) {
-        throw new ConflictException(
-          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
-        );
+        throw new ConflictException('Đơn hàng vừa được xử lý bởi yêu cầu khác');
       }
 
       return transaction.order.findUniqueOrThrow({

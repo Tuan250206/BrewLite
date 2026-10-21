@@ -18,6 +18,12 @@ enum OrderStatus {
   CANCELLED
 }
 
+enum PaymentStatus {
+  PENDING
+  PAID
+  PAYMENT_FAILED
+}
+
 // Thực thể User (Mục 12.2 & Task 7)
 model User {
   id             String   @id @default(uuid())
@@ -65,11 +71,21 @@ model OrderItem {
 
 // Thực thể Payment (Mục 12.2 & Task 8, 10 - Idempotent)
 model Payment {
-  id              String   @id @default(uuid())
-  orderId         String
-  order           Order    @relation(fields: [orderId], references: [id])
-  idempotencyKey  String   @unique
-  amount          Float
-  method          String   // VÍ ĐIỆN TỬ / THẺ NGÂN HÀNG
-  createdAt       DateTime @default(now())
+  id                    String        @id @default(uuid())
+  orderId               String
+  order                 Order         @relation(fields: [orderId], references: [id])
+  idempotencyKey        String        @unique
+  amount                Float
+  method                String        // VÍ ĐIỆN TỬ / THẺ NGÂN HÀNG
+  status                PaymentStatus @default(PENDING)
+  confirmationTokenHash String?
+  expiresAt             DateTime?
+  providerTransactionId String?
+  gatewayPaymentUrl     String?
+  testAccount           String?
+  testCredentialHash    String?
+  createdAt             DateTime      @default(now())
+
+  @@index([confirmationTokenHash])
+  @@index([providerTransactionId])
 }
