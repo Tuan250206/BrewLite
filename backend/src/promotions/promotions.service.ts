@@ -31,6 +31,7 @@ export class PromotionsService {
         code: true,
         description: true,
         discountPercent: true,
+        minimumOrderAmount: true,
         startsAt: true,
         expiresAt: true,
       },

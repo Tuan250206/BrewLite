@@ -45,6 +45,7 @@ model Promotion {
   code            String   @unique
   description     String
   discountPercent Float
+  minimumOrderAmount Int @default(0)
   startsAt        DateTime
   expiresAt       DateTime
   isActive        Boolean  @default(true)

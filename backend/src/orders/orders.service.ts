@@ -70,6 +70,16 @@ export class OrdersService {
         transaction,
         dto.promotionCode,
       );
+      if (
+        appliedPromotion &&
+        subtotal < appliedPromotion.minimumOrderAmount
+      ) {
+        const amountRemaining = appliedPromotion.minimumOrderAmount - subtotal;
+        throw new BadRequestException(
+          `Đơn hàng chưa đạt mức tối thiểu của mã ${appliedPromotion.code}. Cần thêm ${amountRemaining.toLocaleString('vi-VN')}đ.`,
+        );
+      }
+
       const discountAmount = appliedPromotion
         ? Math.round((subtotal * appliedPromotion.discountPercent) / 100)
         : 0;

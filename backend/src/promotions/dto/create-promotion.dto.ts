@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsBoolean,
   IsDateString,
+  IsInt,
   IsNumber,
   IsOptional,
   IsString,
@@ -29,6 +30,12 @@ export class CreatePromotionDto {
   @Min(1)
   @Max(100)
   discountPercent!: number;
+
+  @ApiPropertyOptional({ example: 80000, minimum: 0, default: 0 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  minimumOrderAmount?: number;
 
   @ApiProperty({ example: '2026-10-20T00:00:00.000Z' })
   @IsDateString()
