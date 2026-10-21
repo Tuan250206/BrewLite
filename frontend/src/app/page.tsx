@@ -633,6 +633,7 @@ export default function Home() {
         onConfirm={handleConfirmOrder}
         items={cartList}
         totalPrice={subtotal}
+        loyaltyPoints={currentUser?.loyaltyPoints}
         loading={isCheckingOut}
         lockPromotion={Boolean(pendingOrderId)}
       />

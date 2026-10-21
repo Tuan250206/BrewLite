@@ -23,6 +23,7 @@ interface CheckoutConfirmModalProps {
   ) => void;
   items: CartItem[];
   totalPrice: number;
+  loyaltyPoints?: number;
   loading: boolean;
   lockPromotion?: boolean;
 }
@@ -33,6 +34,7 @@ export default function CheckoutConfirmModal({
   onConfirm,
   items,
   totalPrice,
+  loyaltyPoints,
   loading,
   lockPromotion = false,
 }: CheckoutConfirmModalProps) {
@@ -183,6 +185,24 @@ export default function CheckoutConfirmModal({
           ) : selectedPromo ? (
             <p className="mt-1.5 text-[11px] text-stone-500">{selectedPromo.description}</p>
           ) : null}
+        </div>
+
+        <div className="mb-4 rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-stone-700">
+              Điểm thưởng của bạn
+            </span>
+            <span className="text-sm font-bold text-amber-800">
+              {typeof loyaltyPoints === 'number' &&
+              Number.isInteger(loyaltyPoints) &&
+              loyaltyPoints >= 0
+                ? `${loyaltyPoints.toLocaleString('vi-VN')} điểm`
+                : 'Chưa có dữ liệu'}
+            </span>
+          </div>
+          <p className="mt-1 text-[11px] text-stone-500">
+            Số điểm từ lần đăng nhập gần nhất, có thể chưa được cập nhật theo thời gian thực.
+          </p>
         </div>
 
         {/* Lựa chọn phương thức thanh toán */}
