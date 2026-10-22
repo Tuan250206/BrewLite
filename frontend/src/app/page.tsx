@@ -204,6 +204,8 @@ export default function Home() {
       } else {
         alert(message || 'Đã xảy ra lỗi khi tạo đơn hàng.');
       }
+    } finally {
+      setIsCheckingOut(false);
     }
   };
   
@@ -689,11 +691,6 @@ export default function Home() {
             );
           });
         }}
-      />
-      <OutOfStockModal
-        isOpen={outOfStockMessage !== null}
-        message={outOfStockMessage ?? ''}
-        onClose={() => setOutOfStockMessage(null)}
       />
     </div>
   );
