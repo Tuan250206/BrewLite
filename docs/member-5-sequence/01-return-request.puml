@@ -1,0 +1,70 @@
+@startuml
+ title Sequence - Yeu cau doi tra / hoan tien (Khach hang gui)
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam sequenceMessageFontColor #FFFFFF
+ skinparam sequenceParticipantFontColor #FFFFFF
+ skinparam sequenceParticipantBorderColor #A8A8A8
+ skinparam sequenceParticipantBackgroundColor #292929
+ skinparam sequenceLifeLineBorderColor #A8A8A8
+ skinparam sequenceArrowColor #FFFFFF
+ skinparam sequenceGroupFontColor #FFFFFF
+ skinparam sequenceGroupBorderColor #A8A8A8
+ skinparam sequenceGroupBackgroundColor #242424
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   ActorBorderColor #A8A8A8
+   ActorFontColor #FFFFFF
+   ActorBackgroundColor #292929
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ actor "Khach hang" as KH
+ boundary "Giao dien khach hang" as UI
+ control "Dich vu doi tra" as SV
+ database "CSDL" as DB
+
+ KH -> UI: Mo lich su va chon don hang
+ UI -> SV: Lay thong tin don hang
+ SV -> DB: Doc don hang, trang thai va thoi diem giao
+ DB --> SV: Thong tin don hang
+ SV --> UI: Hien thi don hang va san pham
+ KH -> UI: Chon san pham, loai yeu cau, size / ly do va mo ta
+ KH -> UI: Dinh kem anh minh chung (neu co)
+ UI -> SV: Gui yeu cau doi tra / hoan tien
+ SV -> DB: Kiem tra dieu kien don hang
+ DB --> SV: Trang thai, ngay giao, han doi tra
+ alt Don hang khong du dieu kien
+   SV --> UI: Tu choi gui yeu cau va hien ly do
+   UI --> KH: Hien thi thong bao khong du dieu kien
+ else Don hang du dieu kien
+   SV -> SV: Kiem tra du lieu va tep dinh kem
+   loop Thong tin chua hop le
+     SV --> UI: Bao loi cac truong can bo sung
+     UI --> KH: Yeu cau cap nhat thong tin
+     KH -> UI: Sua thong tin / tep dinh kem
+     UI -> SV: Gui lai thong tin yeu cau
+     SV -> SV: Kiem tra lai du lieu
+   end
+   SV -> DB: Tao yeu cau trang thai Cho duyet
+   DB --> SV: Ma yeu cau
+   SV --> UI: Tra ma yeu cau va trang thai
+   UI --> KH: Hien thi xac nhan da gui
+ end
+@enduml
+
+
+
+
+
+
