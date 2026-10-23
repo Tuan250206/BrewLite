@@ -773,7 +773,7 @@ describe('OrdersService promotions', () => {
 
     expect(result.promoDiscount).toBe(11800);
     expect(result.pointsRedeemed).toBe(20);
-    expect(result.total).toBe(86200);
+    expect(result.total).toBe(104200);
     expect(mockTransaction.user.updateMany).toHaveBeenCalledWith({
       where: { id: 'user-1', loyaltyPoints: { gte: 20 } },
       data: { loyaltyPoints: { decrement: 20 } },
@@ -781,7 +781,7 @@ describe('OrdersService promotions', () => {
     expect(mockTransaction.order.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          total: 86200,
+          total: 104200,
           promoDiscount: 11800,
           pointsRedeemed: 20,
         }),
@@ -827,7 +827,7 @@ describe('OrdersService promotions', () => {
     await expect(
       ordersService.create('user-1', {
         items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
-        pointsRedeemed: 30,
+        pointsRedeemed: 296,
       }),
     ).rejects.toThrow('giới hạn 50%');
     expect(mockTransaction.user.updateMany).not.toHaveBeenCalled();

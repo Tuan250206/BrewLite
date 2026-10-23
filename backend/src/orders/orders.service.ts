@@ -102,7 +102,7 @@ export class OrdersService {
         );
       }
       const maximumRedeemablePoints = Math.floor(
-        (totalAfterPromotion * 0.5) / 1000,
+        (totalAfterPromotion * 0.5) / 100,
       );
       if (pointsRedeemed > maximumRedeemablePoints) {
         throw new BadRequestException(
@@ -110,7 +110,7 @@ export class OrdersService {
         );
       }
 
-      const total = totalAfterPromotion - pointsRedeemed * 1000;
+      const total = totalAfterPromotion - pointsRedeemed * 100;
       if (pointsRedeemed > 0) {
         const balanceUpdate = await transaction.user.updateMany({
           where: {

@@ -233,7 +233,7 @@ export default function CheckoutConfirmModal({
   const displayTotal = Math.max(0, totalPrice - discountAmount);
   const maximumRedeemablePoints = Math.min(
     currentLoyaltyPoints ?? 0,
-    Math.floor((displayTotal * 0.5) / 1000),
+    Math.floor((displayTotal * 0.5) / 100),
   );
   const cartSignature = items
     .map((item) => `${item.productId}:${item.quantity}:${item.unitPrice}`)
@@ -263,7 +263,7 @@ export default function CheckoutConfirmModal({
       selectedPoints >= 10 &&
       selectedPoints <= maximumRedeemablePoints);
   const appliedPoints = pointsSelectionValid ? selectedPoints : 0;
-  const loyaltyDiscount = appliedPoints * 1000;
+  const loyaltyDiscount = appliedPoints * 100;
   const totalAfterLoyalty = Math.max(0, displayTotal - loyaltyDiscount);
   const amountRemaining = selectedPromo
     ? Math.max(0, selectedPromo.minimumOrderAmount - totalPrice)
@@ -427,7 +427,7 @@ export default function CheckoutConfirmModal({
             />
           </label>
           <p className="mt-1 text-[11px] text-stone-500">
-            1 điểm giảm 1.000đ. Có thể dùng từ 10 điểm; tối đa{' '}
+            1 điểm giảm 100đ. Có thể dùng từ 10 điểm; tối đa{' '}
             {maximumRedeemablePoints.toLocaleString('vi-VN')} điểm cho đơn này.
           </p>
           {selectedPoints > 0 && !pointsSelectionValid ? (
