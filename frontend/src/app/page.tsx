@@ -218,6 +218,7 @@ export default function Home() {
         setPendingOrderId(orderId);
       }
 
+      // 2. Gửi yêu cầu khởi tạo thanh toán sang cổng thanh toán thử nghiệm.
       const paymentRes = await fetch('http://localhost:3001/payments', {
         method: 'POST',
         headers: {
@@ -683,11 +684,6 @@ export default function Home() {
             );
           });
         }}
-      />
-      <OutOfStockModal
-        isOpen={outOfStockMessage !== null}
-        message={outOfStockMessage ?? ''}
-        onClose={() => setOutOfStockMessage(null)}
       />
     </div>
   );
