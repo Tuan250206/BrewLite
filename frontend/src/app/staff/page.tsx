@@ -6,6 +6,30 @@ import { useCallback, useEffect, useState } from 'react';
 import { Coffee, LayoutDashboard, LogOut, Package, Tag } from 'lucide-react';
 
 type Section = 'home' | 'orders' | 'promotions';
+type OrderStatus =
+  | 'PENDING'
+  | 'PAID'
+  | 'PREPARING'
+  | 'READY'
+  | 'COMPLETED'
+  | 'PAYMENT_FAILED'
+  | 'CANCELLED';
+
+const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
+  PENDING: 'PENDING',
+  PAID: 'PAID',
+  PREPARING: 'PREPARING',
+  READY: 'READY',
+  COMPLETED: 'COMPLETED',
+  PAYMENT_FAILED: 'PAYMENT_FAILED',
+  CANCELLED: 'CANCELLED',
+};
+
+const NEXT_ORDER_STATUSES: Partial<Record<OrderStatus, OrderStatus>> = {
+  PAID: 'PREPARING',
+  PREPARING: 'READY',
+  READY: 'COMPLETED',
+};
 
 interface OrderItem {
   id: string;
@@ -18,7 +42,7 @@ interface OrderItem {
 
 interface StaffOrder {
   id: string;
-  status: string;
+  status: OrderStatus;
   total: number;
   createdAt: string;
   user: { email: string } | null;
@@ -88,6 +112,7 @@ export default function StaffDashboardPage() {
   const [authChecked, setAuthChecked] = useState(false);
   const [orders, setOrders] = useState<StaffOrder[]>([]);
   const [selectedOrder, setSelectedOrder] = useState<StaffOrder | null>(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -147,6 +172,43 @@ export default function StaffDashboardPage() {
     if (!response.ok) throw new Error(await getErrorMessage(response));
     setOrders(await response.json());
   }, [requestHeaders]);
+
+  const updateOrderStatus = async (order: StaffOrder, status: OrderStatus) => {
+    setUpdatingOrderId(order.id);
+    setError('');
+    try {
+      const response = await fetch(
+        `http://localhost:3001/orders/admin/${order.id}/status`,
+        {
+          method: 'PATCH',
+          headers: requestHeaders(),
+          body: JSON.stringify({ status }),
+        },
+      );
+      if (!response.ok) throw new Error(await getErrorMessage(response));
+
+      setOrders((currentOrders) =>
+        currentOrders.map((currentOrder) =>
+          currentOrder.id === order.id
+            ? { ...currentOrder, status }
+            : currentOrder,
+        ),
+      );
+      setSelectedOrder((currentOrder) =>
+        currentOrder?.id === order.id
+          ? { ...currentOrder, status }
+          : currentOrder,
+      );
+    } catch (updateError) {
+      setError(
+        updateError instanceof Error
+          ? updateError.message
+          : 'Không thể cập nhật trạng thái đơn hàng.',
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  };
 
   const loadPromotions = useCallback(async () => {
     const response = await fetch('http://localhost:3001/promotions', {
@@ -430,7 +492,7 @@ export default function StaffDashboardPage() {
                     <tr>
                       <th className="px-4 py-3">Mã đơn</th>
                       <th className="px-4 py-3">Khách hàng</th>
-                      <th className="px-4 py-3">Đơn hàng</th>
+                      <th className="px-4 py-3">Sản phẩm</th>
                       <th className="px-4 py-3">Thời gian</th>
                       <th className="px-4 py-3">Tổng tiền</th>
                       <th className="px-4 py-3">Trạng thái</th>
@@ -462,8 +524,25 @@ export default function StaffDashboardPage() {
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           <span className="bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
-                            {order.status}
+                            {ORDER_STATUS_LABELS[order.status]}
                           </span>
+                          {NEXT_ORDER_STATUSES[order.status] && (
+                            <button
+                              type="button"
+                              disabled={updatingOrderId === order.id}
+                              onClick={() =>
+                                void updateOrderStatus(
+                                  order,
+                                  NEXT_ORDER_STATUSES[order.status]!,
+                                )
+                              }
+                              className="mt-2 block font-semibold text-amber-900 hover:underline disabled:cursor-wait disabled:opacity-50"
+                            >
+                              {updatingOrderId === order.id
+                                ? 'Đang cập nhật...'
+                                : `Chuyển sang ${ORDER_STATUS_LABELS[NEXT_ORDER_STATUSES[order.status]!]}`}
+                            </button>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           <button
@@ -700,7 +779,9 @@ export default function StaffDashboardPage() {
                 </div>
                 <div>
                   <dt className="text-stone-500">Trạng thái</dt>
-                  <dd className="mt-1 font-medium">{selectedOrder.status}</dd>
+                  <dd className="mt-1 font-medium">
+                    {ORDER_STATUS_LABELS[selectedOrder.status]}
+                  </dd>
                 </div>
               </dl>
 

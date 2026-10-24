@@ -16,6 +16,10 @@ describe('OrdersService payment failure transitions', () => {
   };
   const mockPrismaService = {
     $transaction: jest.fn(),
+    order: {
+      findUnique: jest.fn(),
+      update: jest.fn(),
+    },
   };
   const failedOrder = {
     id: 'order-1',
@@ -102,5 +106,31 @@ describe('OrdersService payment failure transitions', () => {
       ordersService.cancelFailedPayment('user-1', 'order-1'),
     ).rejects.toThrow(BadRequestException);
     expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('allows staff to advance a paid order to PREPARING', async () => {
+    mockPrismaService.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+    });
+    mockPrismaService.order.update.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PREPARING,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.PREPARING),
+    ).resolves.toMatchObject({ status: OrderStatus.PREPARING });
+    expect(mockPrismaService.order.update).toHaveBeenCalledWith({
+      where: { id: 'order-1' },
+      data: { status: OrderStatus.PREPARING },
+    });
+  });
+
+  it('rejects an unknown order status for staff updates', async () => {
+    await expect(
+      ordersService.updateStatusForStaff('order-1', 'UNKNOWN' as OrderStatus),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockPrismaService.order.findUnique).not.toHaveBeenCalled();
   });
 });
