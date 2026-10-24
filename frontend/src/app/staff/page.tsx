@@ -1,7 +1,6 @@
 'use client';
 
 import Image from 'next/image';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Coffee, LayoutDashboard, LogOut, Package, Tag } from 'lucide-react';
@@ -10,6 +9,8 @@ type Section = 'home' | 'orders' | 'promotions';
 
 interface OrderItem {
   id: string;
+  size: string;
+  topping: string | null;
   qty: number;
   lineTotal: number;
   product: { name: string };
@@ -86,6 +87,7 @@ export default function StaffDashboardPage() {
   const [token, setToken] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [orders, setOrders] = useState<StaffOrder[]>([]);
+  const [selectedOrder, setSelectedOrder] = useState<StaffOrder | null>(null);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -274,7 +276,7 @@ export default function StaffDashboardPage() {
   return (
     <div className="min-h-screen bg-[#f7f2eb] text-stone-900 md:flex">
       <aside className="flex w-full flex-col bg-[#1b120d] p-5 text-white md:min-h-screen md:w-64">
-        <Link href="/" className="mb-8 flex items-center gap-3">
+        <div className="mb-8 flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#f6d49a] text-[#1b120d]">
             <Coffee size={22} />
           </span>
@@ -284,7 +286,7 @@ export default function StaffDashboardPage() {
             </span>
             <span className="font-semibold">Quản trị cửa hàng</span>
           </span>
-        </Link>
+        </div>
 
         <nav className="flex gap-2 overflow-x-auto md:flex-col">
           {navigation.map(({ id, label, icon: Icon }) => (
@@ -428,10 +430,11 @@ export default function StaffDashboardPage() {
                     <tr>
                       <th className="px-4 py-3">Mã đơn</th>
                       <th className="px-4 py-3">Khách hàng</th>
-                      <th className="px-4 py-3">Sản phẩm</th>
+                      <th className="px-4 py-3">Đơn hàng</th>
                       <th className="px-4 py-3">Thời gian</th>
                       <th className="px-4 py-3">Tổng tiền</th>
                       <th className="px-4 py-3">Trạng thái</th>
+                      <th className="px-4 py-3">Thao tác</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
@@ -446,7 +449,8 @@ export default function StaffDashboardPage() {
                         <td className="max-w-sm px-4 py-4">
                           {order.items.map((item) => (
                             <p key={item.id}>
-                              {item.product.name} × {item.qty}
+                              {item.product.name} × {item.qty} (Size {item.size}
+                              {item.topping ? `, ${item.topping}` : ''})
                             </p>
                           ))}
                         </td>
@@ -460,6 +464,15 @@ export default function StaffDashboardPage() {
                           <span className="bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-900">
                             {order.status}
                           </span>
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-4">
+                          <button
+                            type="button"
+                            onClick={() => setSelectedOrder(order)}
+                            className="font-semibold text-amber-900 hover:underline"
+                          >
+                            Xem chi tiết
+                          </button>
                         </td>
                       </tr>
                     ))}
@@ -639,6 +652,86 @@ export default function StaffDashboardPage() {
               )}
             </div>
           </section>
+        )}
+        {selectedOrder && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setSelectedOrder(null);
+            }}
+          >
+            <section
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="order-detail-title"
+              className="max-h-[90vh] w-full max-w-lg overflow-y-auto bg-white p-6 shadow-2xl"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold uppercase tracking-wider text-amber-800">
+                    Chi tiết đơn hàng
+                  </p>
+                  <h2 id="order-detail-title" className="mt-1 text-2xl font-bold">
+                    #{selectedOrder.id.slice(0, 8)}
+                  </h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrder(null)}
+                  aria-label="Đóng chi tiết đơn hàng"
+                  className="px-2 py-1 text-xl leading-none text-stone-500 hover:text-stone-900"
+                >
+                  ×
+                </button>
+              </div>
+
+              <dl className="mt-5 grid gap-3 border-y border-stone-200 py-4 text-sm sm:grid-cols-2">
+                <div>
+                  <dt className="text-stone-500">Khách hàng</dt>
+                  <dd className="mt-1 font-medium">
+                    {selectedOrder.user?.email ?? 'Khách vãng lai'}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-stone-500">Thời gian đặt</dt>
+                  <dd className="mt-1 font-medium">
+                    {formatDate(selectedOrder.createdAt)}
+                  </dd>
+                </div>
+                <div>
+                  <dt className="text-stone-500">Trạng thái</dt>
+                  <dd className="mt-1 font-medium">{selectedOrder.status}</dd>
+                </div>
+              </dl>
+
+              <h3 className="mt-5 font-semibold">Sản phẩm</h3>
+              <div className="mt-2 divide-y divide-stone-100">
+                {selectedOrder.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex items-start justify-between gap-4 py-3 text-sm"
+                  >
+                    <div>
+                      <p className="font-medium">{item.product.name}</p>
+                      <p className="mt-1 text-stone-500">
+                        Size {item.size}
+                        {item.topping ? ` · Topping: ${item.topping}` : ''}
+                      </p>
+                      <p className="mt-1 text-stone-500">Số lượng: {item.qty}</p>
+                    </div>
+                    <p className="whitespace-nowrap font-medium">
+                      {formatMoney(item.lineTotal)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-4 flex justify-between border-t border-stone-200 pt-4 font-bold">
+                <span>Tổng cộng</span>
+                <span>{formatMoney(selectedOrder.total)}</span>
+              </div>
+            </section>
+          </div>
         )}
       </main>
     </div>
