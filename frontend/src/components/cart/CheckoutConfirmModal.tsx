@@ -14,6 +14,13 @@ interface ActivePromotion {
   expiresAt: string;
 }
 
+export interface RetryOrderSummary {
+  promotionCode: string | null;
+  promoDiscount: number;
+  pointsRedeemed: number;
+  total: number;
+}
+
 function isActivePromotion(value: unknown): value is ActivePromotion {
   if (typeof value !== 'object' || value === null) return false;
 
@@ -44,6 +51,7 @@ interface CheckoutConfirmModalProps {
   items: CartItem[];
   totalPrice: number;
   loyaltyPoints?: number;
+  retryOrder?: RetryOrderSummary | null;
   loading: boolean;
   lockPromotion?: boolean;
 }
@@ -54,6 +62,7 @@ export default function CheckoutConfirmModal({
   onConfirm,
   items,
   totalPrice,
+  retryOrder = null,
   loading,
   lockPromotion = false,
 }: CheckoutConfirmModalProps) {
@@ -74,6 +83,13 @@ export default function CheckoutConfirmModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    if (retryOrder) {
+      setPromotions([]);
+      setSelectedPromoId('');
+      setPromotionsError(null);
+      setPromotionsLoading(false);
+      return;
+    }
 
     const token = localStorage.getItem('accessToken');
     if (!token) {
@@ -132,7 +148,7 @@ export default function CheckoutConfirmModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, retryOrder]);
 
   useEffect(() => {
     const requestId = ++loyaltyRequestId.current;
@@ -143,6 +159,11 @@ export default function CheckoutConfirmModal({
           setLoyaltyPointsStatus('idle');
         }
       });
+      return;
+    }
+    if (retryOrder) {
+      setCurrentLoyaltyPoints(null);
+      setLoyaltyPointsStatus('idle');
       return;
     }
 
@@ -213,7 +234,7 @@ export default function CheckoutConfirmModal({
       active = false;
       controller.abort();
     };
-  }, [isOpen]);
+  }, [isOpen, retryOrder]);
 
   const selectedPromo = promotions.find((promo) => promo.id === selectedPromoId);
   const selectedPromoEligible =
@@ -227,19 +248,26 @@ export default function CheckoutConfirmModal({
     }
   }, [selectedPromoEligible, selectedPromoId]);
 
-  const discountAmount = appliedPromo
-    ? Math.round((totalPrice * appliedPromo.discountPercent) / 100)
-    : 0;
-  const displayTotal = Math.max(0, totalPrice - discountAmount);
-  const maximumRedeemablePoints = Math.min(
-    currentLoyaltyPoints ?? 0,
-    Math.floor((displayTotal * 0.5) / 100),
-  );
+  const discountAmount = retryOrder
+    ? retryOrder.promoDiscount
+    : appliedPromo
+      ? Math.round((totalPrice * appliedPromo.discountPercent) / 100)
+      : 0;
+  const displayTotal = retryOrder
+    ? retryOrder.total
+    : Math.max(0, totalPrice - discountAmount);
+  const maximumRedeemablePoints = retryOrder
+    ? retryOrder.pointsRedeemed
+    : Math.min(
+        currentLoyaltyPoints ?? 0,
+        Math.floor((displayTotal * 0.5) / 100),
+      );
   const cartSignature = items
     .map((item) => `${item.productId}:${item.quantity}:${item.unitPrice}`)
     .join('|');
 
   useEffect(() => {
+    if (retryOrder) return;
     setSelectedPoints((currentPoints) =>
       currentPoints > 0 &&
       (loyaltyPointsStatus !== 'loaded' ||
@@ -253,6 +281,7 @@ export default function CheckoutConfirmModal({
     displayTotal,
     loyaltyPointsStatus,
     maximumRedeemablePoints,
+    retryOrder,
     selectedPromoId,
   ]);
 
@@ -262,9 +291,15 @@ export default function CheckoutConfirmModal({
       Number.isInteger(selectedPoints) &&
       selectedPoints >= 10 &&
       selectedPoints <= maximumRedeemablePoints);
-  const appliedPoints = pointsSelectionValid ? selectedPoints : 0;
-  const loyaltyDiscount = appliedPoints * 100;
-  const totalAfterLoyalty = Math.max(0, displayTotal - loyaltyDiscount);
+  const appliedPoints = retryOrder
+    ? retryOrder.pointsRedeemed
+    : pointsSelectionValid
+      ? selectedPoints
+      : 0;
+  const loyaltyDiscount = retryOrder ? 0 : appliedPoints * 100;
+  const totalAfterLoyalty = retryOrder
+    ? retryOrder.total
+    : Math.max(0, displayTotal - loyaltyDiscount);
   const amountRemaining = selectedPromo
     ? Math.max(0, selectedPromo.minimumOrderAmount - totalPrice)
     : 0;
@@ -319,51 +354,57 @@ export default function CheckoutConfirmModal({
             <Tag className="h-3.5 w-3.5 text-amber-700" />
             Mã giảm giá
           </label>
-          <select
-            id="promo-code"
-            value={selectedPromoId}
-            onChange={(event) => setSelectedPromoId(event.target.value)}
-            disabled={
-              loading ||
-              lockPromotion ||
-              promotionsLoading ||
-              promotions.length === 0
-            }
-            className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs text-stone-800 outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 disabled:bg-stone-50 disabled:text-stone-400"
-          >
-            <option value="">
-              {promotionsLoading
-                ? 'Đang tải mã giảm giá...'
-                : promotions.length === 0
-                  ? 'Không có mã giảm giá còn hạn'
-                  : 'Không sử dụng mã giảm giá'}
-            </option>
-            {promotions.map((promo) => {
-              const eligible = totalPrice >= promo.minimumOrderAmount;
-              const amountNeeded = promo.minimumOrderAmount - totalPrice;
+          {retryOrder ? (
+            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-xs text-stone-800">
+              {retryOrder.promotionCode ?? 'Không sử dụng Voucher'}
+            </div>
+          ) : (
+            <select
+              id="promo-code"
+              value={selectedPromoId}
+              onChange={(event) => setSelectedPromoId(event.target.value)}
+              disabled={
+                loading ||
+                lockPromotion ||
+                promotionsLoading ||
+                promotions.length === 0
+              }
+              className="w-full rounded-xl border border-stone-200 bg-white px-3 py-2.5 text-xs text-stone-800 outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 disabled:bg-stone-50 disabled:text-stone-400"
+            >
+              <option value="">
+                {promotionsLoading
+                  ? 'Đang tải mã giảm giá...'
+                  : promotions.length === 0
+                    ? 'Không có mã giảm giá còn hạn'
+                    : 'Không sử dụng mã giảm giá'}
+              </option>
+              {promotions.map((promo) => {
+                const eligible = totalPrice >= promo.minimumOrderAmount;
+                const amountNeeded = promo.minimumOrderAmount - totalPrice;
 
-              return (
-                <option
-                  key={promo.id}
-                  value={promo.id}
-                  disabled={!eligible}
-                >
-                  {promo.code} — giảm {promo.discountPercent}% — đơn tối thiểu{' '}
-                  {promo.minimumOrderAmount.toLocaleString('vi-VN')}đ
-                  {!eligible
-                    ? ` — cần thêm ${amountNeeded.toLocaleString('vi-VN')}đ`
-                    : ''}
-                </option>
-              );
-            })}
-          </select>
-          {promotionsError ? (
+                return (
+                  <option
+                    key={promo.id}
+                    value={promo.id}
+                    disabled={!eligible}
+                  >
+                    {promo.code} — giảm {promo.discountPercent}% — đơn tối thiểu{' '}
+                    {promo.minimumOrderAmount.toLocaleString('vi-VN')}đ
+                    {!eligible
+                      ? ` — cần thêm ${amountNeeded.toLocaleString('vi-VN')}đ`
+                      : ''}
+                  </option>
+                );
+              })}
+            </select>
+          )}
+          {!retryOrder && promotionsError ? (
             <p className="mt-1.5 text-[11px] text-red-600">{promotionsError}</p>
-          ) : lockPromotion ? (
+          ) : !retryOrder && lockPromotion ? (
             <p className="mt-1.5 text-[11px] text-stone-500">
               Thanh toán lại dùng mã đã áp dụng trên đơn hàng.
             </p>
-          ) : selectedPromo ? (
+          ) : !retryOrder && selectedPromo ? (
             selectedPromoEligible ? (
               <p className="mt-1.5 text-[11px] text-stone-500">
                 {selectedPromo.description}
@@ -385,7 +426,9 @@ export default function CheckoutConfirmModal({
               Điểm thưởng của bạn
             </span>
             <span className="text-sm font-bold text-amber-800">
-              {loyaltyPointsStatus === 'loading'
+              {retryOrder
+                ? `${retryOrder.pointsRedeemed.toLocaleString('vi-VN')} điểm đã đổi`
+                : loyaltyPointsStatus === 'loading'
                 ? 'Đang tải điểm...'
                 : loyaltyPointsStatus === 'error'
                   ? 'Không thể tải điểm thưởng'
@@ -398,7 +441,9 @@ export default function CheckoutConfirmModal({
             </span>
           </div>
           <p className="mt-1 text-[11px] text-stone-500">
-            Số dư được tải mới khi mở Checkout.
+            {retryOrder
+              ? 'Số điểm đã đổi của Order này không thể thay đổi.'
+              : 'Số dư được tải mới khi mở Checkout.'}
           </p>
           <label
             htmlFor="loyalty-points"
@@ -411,13 +456,14 @@ export default function CheckoutConfirmModal({
               min={0}
               max={maximumRedeemablePoints}
               step={1}
-              value={selectedPoints}
+              value={retryOrder?.pointsRedeemed ?? selectedPoints}
               onChange={(event) =>
                 setSelectedPoints(
                   event.target.value === '' ? 0 : Number(event.target.value),
                 )
               }
               disabled={
+                Boolean(retryOrder) ||
                 loading ||
                 lockPromotion ||
                 loyaltyPointsStatus !== 'loaded' ||
@@ -426,16 +472,18 @@ export default function CheckoutConfirmModal({
               className="w-28 rounded-lg border border-stone-200 bg-white px-2 py-1.5 text-right text-xs font-medium outline-none focus:border-amber-600 focus:ring-1 focus:ring-amber-600 disabled:bg-stone-100 disabled:text-stone-400"
             />
           </label>
-          <p className="mt-1 text-[11px] text-stone-500">
-            1 điểm giảm 100đ. Có thể dùng từ 10 điểm; tối đa{' '}
-            {maximumRedeemablePoints.toLocaleString('vi-VN')} điểm cho đơn này.
-          </p>
+          {!retryOrder ? (
+            <p className="mt-1 text-[11px] text-stone-500">
+              1 điểm giảm 100đ. Có thể dùng từ 10 điểm; tối đa{' '}
+              {maximumRedeemablePoints.toLocaleString('vi-VN')} điểm cho đơn này.
+            </p>
+          ) : null}
           {selectedPoints > 0 && !pointsSelectionValid ? (
             <p className="mt-1 text-[11px] text-amber-800">
               Số điểm không hợp lệ hoặc vượt số dư/giới hạn. Điểm sẽ không được áp dụng.
             </p>
           ) : null}
-          {lockPromotion ? (
+          {lockPromotion && !retryOrder ? (
             <p className="mt-1 text-[11px] text-stone-500">
               Không thể thay đổi điểm của đơn hàng đã tạo.
             </p>
@@ -497,11 +545,19 @@ export default function CheckoutConfirmModal({
 
         <div className="shrink-0 border-t border-stone-100 bg-white px-6 pb-6 pt-3">
         <div className="mb-3 space-y-1.5 px-1">
-          <div className="flex justify-between text-xs text-stone-500">
-            <span>Tạm tính</span>
-            <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
-          </div>
-          {appliedPromo ? (
+          {!retryOrder ? (
+            <div className="flex justify-between text-xs text-stone-500">
+              <span>Tạm tính</span>
+              <span>{totalPrice.toLocaleString('vi-VN')}đ</span>
+            </div>
+          ) : null}
+          {retryOrder?.promotionCode ? (
+            <div className="flex justify-between text-xs text-emerald-700">
+              <span>Voucher ({retryOrder.promotionCode})</span>
+              <span>-{retryOrder.promoDiscount.toLocaleString('vi-VN')}đ</span>
+            </div>
+          ) : null}
+          {!retryOrder && appliedPromo ? (
             <div className="flex justify-between text-xs text-emerald-700">
               <span>
                 Giảm {appliedPromo.discountPercent}% ({appliedPromo.code})
@@ -509,7 +565,12 @@ export default function CheckoutConfirmModal({
               <span>-{discountAmount.toLocaleString('vi-VN')}đ</span>
             </div>
           ) : null}
-          {appliedPoints > 0 ? (
+          {retryOrder && appliedPoints > 0 ? (
+            <div className="flex justify-between text-xs text-emerald-700">
+              <span>Điểm đã đổi</span>
+              <span>{appliedPoints.toLocaleString('vi-VN')} điểm</span>
+            </div>
+          ) : !retryOrder && appliedPoints > 0 ? (
             <div className="flex justify-between text-xs text-emerald-700">
               <span>Đổi {appliedPoints.toLocaleString('vi-VN')} điểm</span>
               <span>-{loyaltyDiscount.toLocaleString('vi-VN')}đ</span>

@@ -251,18 +251,23 @@ export class OrdersService {
 
       assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
 
-      const unresolvedPayment = await transaction.payment.findFirst({
+      const paidPayment = await transaction.payment.findFirst({
         where: {
           orderId,
-          status: { in: [PaymentStatus.PENDING, PaymentStatus.PAID] },
+          status: PaymentStatus.PAID,
         },
         select: { id: true, status: true },
       });
-      if (unresolvedPayment) {
+      if (paidPayment) {
         throw new ConflictException(
-          'Không thể hủy đơn hàng khi giao dịch thanh toán đang chờ hoặc đã thành công',
+          'Không thể hủy đơn hàng đã thanh toán',
         );
       }
+
+      await transaction.payment.updateMany({
+        where: { orderId, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.PAYMENT_FAILED },
+      });
 
       if (order.pointsRedeemed > 0) {
         const reservation = await transaction.loyaltyTransaction.findFirst({

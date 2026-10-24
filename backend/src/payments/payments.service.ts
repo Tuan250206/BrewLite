@@ -314,6 +314,24 @@ export class PaymentsService {
     }
 
     return this.prisma.$transaction(async (transaction) => {
+      const paymentReference = await transaction.payment.findFirst({
+        where: { providerTransactionId: payload.transactionId },
+        select: { order: { select: { id: true } } },
+      });
+
+      if (!paymentReference) {
+        throw new NotFoundException('Không tìm thấy giao dịch của webhook');
+      }
+
+      const lockedOrders = await transaction.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Order"
+        WHERE "id" = ${paymentReference.order.id}
+        FOR UPDATE
+      `;
+      if (lockedOrders.length === 0) {
+        throw new NotFoundException('Không tìm thấy đơn hàng của giao dịch');
+      }
+
       const payment = await transaction.payment.findFirst({
         where: { providerTransactionId: payload.transactionId },
         select: {
@@ -331,7 +349,6 @@ export class PaymentsService {
           },
         },
       });
-
       if (!payment) {
         throw new NotFoundException('Không tìm thấy giao dịch của webhook');
       }

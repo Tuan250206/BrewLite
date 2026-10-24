@@ -7,7 +7,9 @@ import Link from "next/link";
 import { useCartStore } from "@/stores/cartStore";
 import UserNav from "@/components/layout/UserNav";
 import AuthModal from "@/components/auth/AuthModal";
-import CheckoutConfirmModal from '@/components/cart/CheckoutConfirmModal';
+import CheckoutConfirmModal, {
+  type RetryOrderSummary,
+} from '@/components/cart/CheckoutConfirmModal';
 import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
 import OutOfStockModal from '@/components/cart/OutOfStockModal';
 import PaymentFailedModal from '@/components/cart/PaymentFailedModal';
@@ -26,6 +28,23 @@ interface CurrentUser {
   email: string;
   loyaltyPoints?: number;
   role?: "CUSTOMER" | "STAFF";
+}
+
+function isRetryOrderSummary(value: unknown): value is RetryOrderSummary {
+  if (typeof value !== 'object' || value === null) return false;
+
+  const order = value as Record<string, unknown>;
+  return (
+    (typeof order.promotionCode === 'string' ||
+      order.promotionCode === null) &&
+    typeof order.promoDiscount === 'number' &&
+    Number.isFinite(order.promoDiscount) &&
+    typeof order.pointsRedeemed === 'number' &&
+    Number.isInteger(order.pointsRedeemed) &&
+    order.pointsRedeemed >= 0 &&
+    typeof order.total === 'number' &&
+    Number.isFinite(order.total)
+  );
 }
 
 interface PaymentGatewaySession {
@@ -109,6 +128,7 @@ export default function Home() {
   const clearCart = useCartStore((state) => state.clearCart);
   const [successOrderId, setSuccessOrderId] = useState<string | null>(null);
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
+  const [retryOrder, setRetryOrder] = useState<RetryOrderSummary | null>(null);
   const [paymentGatewaySession, setPaymentGatewaySession] = useState<PaymentGatewaySession | null>(null);
   
   const loadProducts = async () => {
@@ -168,6 +188,7 @@ export default function Home() {
     }
 
     setPendingOrderId(null);
+    setRetryOrder(null);
     setCheckoutModalKey((key) => key + 1);
     setShowConfirmModal(true);
   };
@@ -244,6 +265,7 @@ export default function Home() {
       setShowConfirmModal(false);
       if (paymentData.status === 'PAYMENT_FAILED') {
         setPendingOrderId(null);
+        setRetryOrder(null);
         setPaymentFailedOrderId(orderId);
         return;
       }
@@ -304,12 +326,17 @@ export default function Home() {
       }
 
       if (action === 'retry-payment') {
+        if (!isRetryOrderSummary(data)) {
+          throw new Error('Không nhận được thông tin Order để thử thanh toán lại.');
+        }
+        setRetryOrder(data);
         setPendingOrderId(paymentFailedOrderId);
         setCheckoutModalKey((key) => key + 1);
         setPaymentFailedOrderId(null);
         setShowConfirmModal(true);
       } else {
         setPendingOrderId(null);
+        setRetryOrder(null);
         setPaymentFailedOrderId(null);
       }
     } catch (error) {
@@ -351,6 +378,7 @@ export default function Home() {
         setPendingOrderId(null);
       }
     }
+    setRetryOrder(null);
     setShowConfirmModal(false);
   };
 
@@ -636,6 +664,7 @@ export default function Home() {
         items={cartList}
         totalPrice={subtotal}
         loyaltyPoints={currentUser?.loyaltyPoints}
+        retryOrder={retryOrder}
         loading={isCheckingOut}
         lockPromotion={Boolean(pendingOrderId)}
       />
@@ -657,6 +686,7 @@ export default function Home() {
         onConfirmed={(orderId) => {
           clearCart();
           setPendingOrderId(null);
+          setRetryOrder(null);
           setPaymentGatewaySession(null);
           setSuccessOrderId(orderId);
           void loadProducts().catch((refreshError) => {
@@ -671,6 +701,7 @@ export default function Home() {
         }}
         onFailed={(orderId) => {
           setPendingOrderId(null);
+          setRetryOrder(null);
           setPaymentGatewaySession(null);
           setPaymentFailedOrderId(orderId);
           void loadProducts().catch((refreshError) => {

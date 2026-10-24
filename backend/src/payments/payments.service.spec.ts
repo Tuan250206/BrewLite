@@ -543,6 +543,37 @@ describe('PaymentsService', () => {
     expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
   });
 
+  it('rejects a late successful webhook after cancellation invalidated the pending payment', async () => {
+    const webhook = {
+      eventId: 'late-paid-event',
+      transactionId: 'gateway-tx-1',
+      amount: 12500,
+      status: 'PAID' as const,
+      occurredAt: new Date().toISOString(),
+    };
+    gateway.verifyWebhookSignature.mockReturnValue(true);
+    transaction.payment.findFirst.mockResolvedValue({
+      id: 'payment-1',
+      amount: 12500,
+      status: PaymentStatus.PAYMENT_FAILED,
+      order: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.CANCELLED,
+        pointsRedeemed: 20,
+        items: [],
+      },
+    });
+
+    await expect(
+      paymentsService.handleGatewayWebhook(webhook, 'valid-signature'),
+    ).rejects.toThrow('Giao dịch đã được xử lý với trạng thái khác');
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(transaction.loyaltyTransaction.findFirst).not.toHaveBeenCalled();
+    expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+  });
+
   it('releases and refunds reserved points when payment fails', async () => {
     const webhook = {
       eventId: 'failed-redeem-event',
@@ -579,6 +610,10 @@ describe('PaymentsService', () => {
       success: true,
       status: PaymentStatus.PAYMENT_FAILED,
     });
+    expect(transaction.$queryRaw).toHaveBeenCalledTimes(1);
+    expect(
+      transaction.$queryRaw.mock.invocationCallOrder[0],
+    ).toBeLessThan(transaction.payment.findFirst.mock.invocationCallOrder[1]);
     expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'redeem-1',

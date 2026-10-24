@@ -376,7 +376,7 @@ describe('OrdersService promotions', () => {
         updateMany: jest.fn(),
         findUniqueOrThrow: jest.fn(),
       },
-      payment: { findFirst: jest.fn() },
+      payment: { findFirst: jest.fn(), updateMany: jest.fn() },
       loyaltyTransaction: {
         findFirst: jest.fn(),
         updateMany: jest.fn(),
@@ -409,6 +409,7 @@ describe('OrdersService promotions', () => {
       transaction.$queryRaw.mockResolvedValue([{ id: order.id }]);
       transaction.order.findUnique.mockResolvedValue(order);
       transaction.payment.findFirst.mockResolvedValue(null);
+      transaction.payment.updateMany.mockResolvedValue({ count: 0 });
       transaction.loyaltyTransaction.findFirst.mockResolvedValue(reservation);
       transaction.loyaltyTransaction.updateMany.mockResolvedValue({ count: 1 });
       transaction.loyaltyTransaction.create.mockResolvedValue({});
@@ -463,6 +464,10 @@ describe('OrdersService promotions', () => {
         },
         data: { status: OrderStatus.CANCELLED },
       });
+      expect(transaction.payment.updateMany).toHaveBeenCalledWith({
+        where: { orderId: order.id, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.PAYMENT_FAILED },
+      });
 
       const lockQuery = transaction.$queryRaw.mock.calls[0][0] as TemplateStringsArray;
       expect(lockQuery.join('')).toContain('FOR UPDATE');
@@ -471,22 +476,44 @@ describe('OrdersService promotions', () => {
       );
     });
 
-    it.each([PaymentStatus.PENDING, PaymentStatus.PAID])(
-      'refuses cancellation while a payment is %s',
-      async (paymentStatus) => {
-        transaction.payment.findFirst.mockResolvedValue({
-          id: 'payment-1',
-          status: paymentStatus,
-        });
+    it('cancels a pending order with a pending payment and refunds reserved points', async () => {
+      transaction.payment.findFirst.mockResolvedValue(null);
+      transaction.payment.updateMany.mockResolvedValue({ count: 1 });
 
-        await expect(
-          ordersService.cancel('user-1', order.id),
-        ).rejects.toThrow('giao dịch thanh toán đang chờ hoặc đã thành công');
-        expect(transaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
-        expect(transaction.user.updateMany).not.toHaveBeenCalled();
-        expect(transaction.order.updateMany).not.toHaveBeenCalled();
-      },
-    );
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+      expect(transaction.payment.updateMany).toHaveBeenCalledWith({
+        where: { orderId: order.id, status: PaymentStatus.PENDING },
+        data: { status: PaymentStatus.PAYMENT_FAILED },
+      });
+      expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: reservation.id,
+          status: LoyaltyTransactionStatus.RESERVED,
+        },
+        data: { status: LoyaltyTransactionStatus.RELEASED },
+      });
+      expect(transaction.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { loyaltyPoints: { increment: 20 } },
+      });
+    });
+
+    it('refuses cancellation when a payment has already succeeded', async () => {
+      transaction.payment.findFirst.mockResolvedValue({
+        id: 'payment-1',
+        status: PaymentStatus.PAID,
+      });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow('Không thể hủy đơn hàng đã thanh toán');
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
+      expect(transaction.user.updateMany).not.toHaveBeenCalled();
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+    });
 
     it('does not cancel an order already marked PAID', async () => {
       transaction.order.findUnique.mockResolvedValue({
@@ -498,6 +525,7 @@ describe('OrdersService promotions', () => {
         ordersService.cancel('user-1', order.id),
       ).rejects.toThrow('Không thể hủy đơn hàng đã thanh toán');
       expect(transaction.payment.findFirst).not.toHaveBeenCalled();
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
       expect(transaction.order.updateMany).not.toHaveBeenCalled();
     });
 
