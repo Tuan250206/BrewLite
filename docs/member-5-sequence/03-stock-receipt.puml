@@ -1,0 +1,53 @@
+@startuml
+ title Sequence - Nhap kho san pham
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ autoactivate on
+ actor "Thu kho" as TK
+ boundary "Man hinh nhap kho" as UI
+ control "Dich vu nhap kho" as SV
+ database "CSDL" as DB
+ TK -> UI: Tao phieu nhap va nhap thong tin chung
+ UI -> SV: Gui nha cung cap, ngay nhap, chung tu
+ SV -> DB: Tim hoac tao nha cung cap
+ DB --> SV: Ma nha cung cap
+ loop Tung san pham / bien the size mau
+   TK -> UI: Chon san pham, bien the, so luong, gia nhap
+   UI -> SV: Them dong chi tiet
+   SV -> DB: Kiem tra san pham va bien the
+   DB --> SV: Ket qua kiem tra
+   SV --> UI: Cap nhat dong hang va tong tam tinh
+ end
+ TK -> UI: Xac nhan phieu nhap
+ UI -> SV: Gui phieu nhap
+ SV -> SV: Kiem tra du lieu va tinh tong
+ alt Phieu khong hop le
+   SV --> UI: Bao loi de thu kho chinh sua
+ else Phieu hop le
+   SV -> DB: Luu phieu va cac dong hang
+   SV -> DB: Cong ton theo tung bien the size / mau
+   DB --> SV: Xac nhan da ghi nhan
+   SV --> UI: Tra ma phieu va ton kho moi
+   UI --> TK: Hien thi ket qua nhap kho
+ end
+@enduml

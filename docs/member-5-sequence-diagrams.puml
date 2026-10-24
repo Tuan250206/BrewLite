@@ -1,0 +1,299 @@
+@startuml
+ title Sequence - Yeu cau doi tra / hoan tien
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ autoactivate on
+ actor "Khach hang" as KH
+ boundary "Giao dien" as UI
+ control "Dich vu doi tra" as SV
+ database "CSDL" as DB
+ KH -> UI: Mo lich su va chon don hang
+ UI -> SV: Lay thong tin don hang
+ SV -> DB: Doc don hang va dieu kien doi tra
+ DB --> SV: Trang thai, ngay giao, han doi tra
+ SV --> UI: Hien thi don hang va san pham
+ KH -> UI: Chon san pham, loai yeu cau va ly do
+ KH -> UI: Dinh kem anh minh chung neu co
+ UI -> SV: Gui yeu cau
+ SV -> DB: Kiem tra dieu kien don hang
+ DB --> SV: Ket qua kiem tra
+ alt Don hang khong du dieu kien
+   SV --> UI: Tra ly do khong du dieu kien
+   UI --> KH: Hien thong bao
+ else Don hang du dieu kien
+   SV -> SV: Kiem tra du lieu va tep dinh kem
+   loop Thong tin con thieu hoac khong hop le
+     SV --> UI: Bao truong can bo sung
+     UI --> KH: Yeu cau cap nhat thong tin
+     KH -> UI: Sua thong tin / tep dinh kem
+     UI -> SV: Gui lai thong tin
+     SV -> SV: Kiem tra lai
+   end
+   SV -> DB: Tao yeu cau trang thai Cho duyet
+   DB --> SV: Ma yeu cau
+   SV --> UI: Tra ma yeu cau va trang thai
+   UI --> KH: Hien xac nhan da gui
+ end
+@enduml
+
+@startuml
+ title Sequence - Duyet doi tra va hoan tien
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ actor "Nhan vien" as NV
+ boundary "Man hinh xu ly" as UI
+ control "Dich vu hau mai" as SV
+ database "CSDL" as DB
+ participant "Cong thanh toan" as PAY
+ participant "Dich vu kho" as KHO
+ actor "Khach hang" as KH
+
+ NV -> UI ++: Mo danh sach Cho duyet
+ UI -> SV ++: Lay danh sach yeu cau
+ SV -> DB ++: Doc yeu cau va don hang
+ DB --> SV --: Danh sach chi tiet
+ SV --> UI --: Tra danh sach
+ UI --> NV --: Hien thi yeu cau
+
+ NV -> UI ++: Chon yeu cau va tham dinh
+ UI -> SV ++: Gui ket qua tham dinh
+ SV -> DB ++: Kiem tra dieu kien va lich su
+ DB --> SV --: Du lieu yeu cau
+ alt Khong du dieu kien
+   SV -> DB ++: Cap nhat Tu choi va ly do
+   DB --> SV --: Da cap nhat
+   SV --> KH: Thong bao ket qua tu choi
+   SV --> UI --: Tra ket qua tu choi
+   UI --> NV --: Hien thi ket qua
+ else Chap nhan - doi size / doi san pham
+   SV --> UI --: Xac nhan chap nhan va huong dan gui hang
+   UI --> NV --: Hien thi huong dan
+   SV --> KH: Huong dan gui san pham ve
+   KH -> UI ++: Cap nhat thong tin gui hang
+   UI -> SV ++: Luu thong tin gui hang
+   SV -> DB ++: Cap nhat ma van don
+   DB --> SV --: Da cap nhat
+   SV --> UI --: Xac nhan da ghi nhan
+   UI --> KH --: Hien thi xac nhan
+   NV -> UI ++: Xac nhan da nhan va kiem tra hang
+   UI -> SV ++: Gui ket qua kiem tra thuc te
+   alt Hang du dieu kien ban lai
+     SV -> KHO ++: Nhap lai dung bien the size / mau
+     KHO -> DB ++: Cong ton kho ban duoc
+     DB --> KHO --: Ton kho moi
+     KHO --> SV --: Xac nhan da nhap kho
+   else Hang loi / khong du dieu kien ban
+     SV -> DB ++: Ghi nhan hang loi, khong cong ton ban
+     DB --> SV --: Da ghi nhan
+   end
+   SV -> KHO ++: Tao yeu cau chuan bi hang thay the
+   KHO --> SV --: Ma yeu cau xu ly
+   SV -> DB ++: Cap nhat Da xu ly doi
+   DB --> SV --: Da cap nhat
+   SV --> UI --: Tra ket qua xu ly doi
+   UI --> NV --: Hien thi ket qua
+ else Chap nhan - hoan tien
+   SV --> UI --: Xac nhan chap nhan va huong dan gui hang
+   UI --> NV --: Hien thi huong dan
+   SV --> KH: Huong dan gui san pham hoan
+   KH -> UI ++: Cap nhat thong tin gui hang
+   UI -> SV ++: Luu thong tin gui hang
+   SV -> DB ++: Cap nhat ma van don
+   DB --> SV --: Da cap nhat
+   SV --> UI --: Xac nhan da ghi nhan
+   UI --> KH --: Hien thi xac nhan
+   NV -> UI ++: Xac nhan da nhan va kiem tra hang
+   UI -> SV ++: Gui ket qua kiem tra
+   alt San pham khong dat dieu kien hoan tien
+     SV -> DB ++: Cap nhat Tu choi va ly do
+     DB --> SV --: Da cap nhat
+     SV --> KH: Thong bao tu choi
+   else San pham dat dieu kien hoan tien
+     SV -> PAY ++: Hoan tien theo giao dich goc
+     PAY --> SV --: Ket qua hoan tien
+     alt Hoan tien thanh cong
+       SV -> DB ++: Ghi nhan Da hoan tien
+       DB --> SV --: Da cap nhat
+       SV -> KHO ++: Nhap lai neu hang con ban duoc
+       KHO -> DB ++: Cap nhat ton theo bien the
+       DB --> KHO --: Ton kho moi
+       KHO --> SV --: Xac nhan xu ly kho
+     else Hoan tien that bai
+       SV -> DB ++: Ghi nhan can tiep tuc xu ly
+       DB --> SV --: Da ghi nhan
+     end
+   end
+   SV --> UI --: Tra ket qua xu ly hoan tien
+   UI --> NV --: Hien thi ket qua
+ end
+@enduml
+
+@startuml
+ title Sequence - Nhap kho san pham
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ autoactivate on
+ actor "Thu kho" as TK
+ boundary "Man hinh nhap kho" as UI
+ control "Dich vu nhap kho" as SV
+ database "CSDL" as DB
+ TK -> UI: Tao phieu nhap va nhap thong tin chung
+ UI -> SV: Gui nha cung cap, ngay nhap, chung tu
+ SV -> DB: Tim hoac tao nha cung cap
+ DB --> SV: Ma nha cung cap
+ loop Tung san pham / bien the size mau
+   TK -> UI: Chon san pham, bien the, so luong, gia nhap
+   UI -> SV: Them dong chi tiet
+   SV -> DB: Kiem tra san pham va bien the
+   DB --> SV: Ket qua kiem tra
+   SV --> UI: Cap nhat dong hang va tong tam tinh
+ end
+ TK -> UI: Xac nhan phieu nhap
+ UI -> SV: Gui phieu nhap
+ SV -> SV: Kiem tra du lieu va tinh tong
+ alt Phieu khong hop le
+   SV --> UI: Bao loi de thu kho chinh sua
+ else Phieu hop le
+   SV -> DB: Luu phieu va cac dong hang
+   SV -> DB: Cong ton theo tung bien the size / mau
+   DB --> SV: Xac nhan da ghi nhan
+   SV --> UI: Tra ma phieu va ton kho moi
+   UI --> TK: Hien thi ket qua nhap kho
+ end
+@enduml
+
+@startuml
+ title Sequence - Kiem ke kho
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ autoactivate on
+ actor "Thu kho" as TK
+ actor "Nguoi duyet" as DUYET
+ boundary "Man hinh kiem ke" as UI
+ control "Dich vu ton kho" as SV
+ database "CSDL" as DB
+ TK -> UI: Tao phien kiem ke va chon pham vi
+ UI -> SV: Gui kho / khu vuc / danh sach san pham
+ SV -> DB: Chot danh sach bien the va ton he thong
+ DB --> SV: Ton tai thoi diem chot
+ SV --> UI: Hien danh sach kiem ke
+ loop Tung bien the size / mau
+   TK -> UI: Nhap so dem thuc te
+   UI -> SV: Luu so dem
+   SV -> DB: Ghi ket qua dem
+   DB --> SV: Xac nhan da ghi
+ end
+ UI -> SV: Yeu cau doi chieu
+ SV -> DB: Lay ton he thong va so dem
+ DB --> SV: Du lieu doi chieu
+ SV -> SV: Tinh chenh lech
+ alt Khong co chenh lech
+   SV -> DB: Luu bien ban kiem ke khop
+   SV --> UI: Xac nhan khop ton
+ else Co chenh lech
+   SV --> UI: Hien bien the va so luong lech
+   TK -> UI: Nhap nguyen nhan va trinh dieu chinh
+   UI -> SV: Luu phieu Cho duyet
+   SV -> DB: Luu phieu va bien ban
+   SV --> DUYET: Gui phieu cho nguoi co quyen
+   DUYET -> UI: Duyet hoac tu choi
+   UI -> SV: Gui quyet dinh va nhan xet
+   alt Bi tu choi
+     SV -> DB: Luu ly do va tra phieu bo sung
+     SV --> UI: Yeu cau kiem dem lai / bo sung
+   else Duoc duyet
+     loop Moi bien the chenh lech
+       alt Tang ton
+         SV -> DB: Tao dieu chinh tang
+       else Giam ton
+         SV -> DB: Tao dieu chinh giam
+       end
+       SV -> DB: Cap nhat ton va lich su dieu chinh
+       DB --> SV: Ton kho sau dieu chinh
+     end
+     SV --> UI: Hien thi ton kho sau kiem ke
+     UI --> TK: Xac nhan hoan tat
+   end
+ end
+@enduml
+

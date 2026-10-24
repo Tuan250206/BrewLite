@@ -1,0 +1,74 @@
+@startuml
+ title Sequence - Kiem ke kho
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   ActorBorderColor #A8A8A8
+   ActorBackgroundColor #292929
+   ActorFontColor #FFFFFF
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ActivationBorderColor #C8C8C8
+   ActivationBackgroundColor #555555
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ autoactivate on
+ actor "Thu kho" as TK
+ actor "Nguoi duyet" as DUYET
+ boundary "Man hinh kiem ke" as UI
+ control "Dich vu ton kho" as SV
+ database "CSDL" as DB
+ TK -> UI: Tao phien kiem ke va chon pham vi
+ UI -> SV: Gui kho / khu vuc / danh sach san pham
+ SV -> DB: Chot danh sach bien the va ton he thong
+ DB --> SV: Ton tai thoi diem chot
+ SV --> UI: Hien danh sach kiem ke
+ loop Tung bien the size / mau
+   TK -> UI: Nhap so dem thuc te
+   UI -> SV: Luu so dem
+   SV -> DB: Ghi ket qua dem
+   DB --> SV: Xac nhan da ghi
+ end
+ UI -> SV: Yeu cau doi chieu
+ SV -> DB: Lay ton he thong va so dem
+ DB --> SV: Du lieu doi chieu
+ SV -> SV: Tinh chenh lech
+ alt Khong co chenh lech
+   SV -> DB: Luu bien ban kiem ke khop
+   SV --> UI: Xac nhan khop ton
+ else Co chenh lech
+   SV --> UI: Hien bien the va so luong lech
+   TK -> UI: Nhap nguyen nhan va trinh dieu chinh
+   UI -> SV: Luu phieu Cho duyet
+   SV -> DB: Luu phieu va bien ban
+   SV --> DUYET: Gui phieu cho nguoi co quyen
+   DUYET -> UI: Duyet hoac tu choi
+   UI -> SV: Gui quyet dinh va nhan xet
+   alt Bi tu choi
+     SV -> DB: Luu ly do va tra phieu bo sung
+     SV --> UI: Yeu cau kiem dem lai / bo sung
+   else Duoc duyet
+     loop Moi bien the chenh lech
+       alt Tang ton
+         SV -> DB: Tao dieu chinh tang
+       else Giam ton
+         SV -> DB: Tao dieu chinh giam
+       end
+       SV -> DB: Cap nhat ton va lich su dieu chinh
+       DB --> SV: Ton kho sau dieu chinh
+     end
+     SV --> UI: Hien thi ton kho sau kiem ke
+     UI --> TK: Xac nhan hoan tat
+   end
+ end
+@enduml
