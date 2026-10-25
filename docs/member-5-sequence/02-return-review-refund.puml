@@ -1,0 +1,100 @@
+@startuml
+ title Sequence - Duyet doi tra va hoan tien
+ skinparam backgroundColor #171717
+ skinparam titleFontColor #66B8FF
+ skinparam sequenceMessageFontColor #FFFFFF
+ skinparam sequenceParticipantFontColor #FFFFFF
+ skinparam sequenceParticipantBorderColor #A8A8A8
+ skinparam sequenceParticipantBackgroundColor #292929
+ skinparam sequenceLifeLineBorderColor #A8A8A8
+ skinparam sequenceArrowColor #FFFFFF
+ skinparam sequenceGroupFontColor #FFFFFF
+ skinparam sequenceGroupBorderColor #A8A8A8
+ skinparam sequenceGroupBackgroundColor #242424
+ skinparam defaultFontColor #FFFFFF
+ skinparam sequence {
+   ArrowColor #D6D6D6
+   ArrowFontColor #FFFFFF
+   ArrowFontSize 13
+   LifeLineBorderColor #A8A8A8
+   LifeLineBackgroundColor #202020
+   ParticipantBorderColor #A8A8A8
+   ParticipantBackgroundColor #292929
+   ParticipantFontColor #FFFFFF
+   ActorBorderColor #A8A8A8
+   ActorFontColor #FFFFFF
+   ActorBackgroundColor #292929
+   GroupBorderColor #A8A8A8
+   GroupBackgroundColor #242424
+   GroupFontColor #FFFFFF
+ }
+ autonumber
+ actor "Nhan vien" as NV
+ boundary "Man hinh xu ly yeu cau" as UI
+ control "Dich vu hau mai" as SV
+ database "CSDL" as DB
+ participant "Don vi thanh toan" as PAY
+ participant "Dich vu kho" as KHO
+ actor "Khach hang" as KH
+
+ NV -> UI: Mo danh sach yeu cau Cho duyet
+ UI -> SV: Lay danh sach yeu cau
+ SV -> DB: Doc yeu cau, don hang va minh chung
+ DB --> SV: Chi tiet yeu cau
+ SV --> UI: Hien thi danh sach
+ NV -> UI: Chon yeu cau va xem chi tiet
+ UI -> SV: Lay chi tiet yeu cau
+ SV -> DB: Kiem tra don hang va lich su giao dich
+ DB --> SV: Du lieu va trang thai
+ SV --> UI: Hien thi thong tin kiem tra
+ NV -> UI: Gui ket qua tham dinh
+ UI -> SV: Duyet hoac tu choi
+ alt Khong du dieu kien / minh chung khong hop le
+   SV -> DB: Cap nhat Tu choi va ly do
+   DB --> SV: Da cap nhat
+   SV --> UI: Xac nhan tu choi
+   SV --> KH: Thong bao ket qua va ly do
+ else Chap nhan yeu cau
+   alt Doi size / doi san pham
+     SV --> KH: Huong dan gui san pham ve
+     KH -> UI: Cap nhat thong tin gui hang
+     NV -> UI: Xac nhan da nhan hang va ket qua kiem tra
+     UI -> SV: Ghi nhan ket qua kiem tra thuc te
+     alt Hang du dieu kien ban lai
+       SV -> KHO: Nhap lai dung bien the size / mau
+       KHO -> DB: Cong ton kho ban duoc
+       DB --> KHO: Ton kho da cap nhat
+     else Hang loi / khong du dieu kien ban lai
+       SV -> DB: Ghi nhan hang loi, khong cong ton ban
+     end
+     SV -> KHO: Tao yeu cau chuan bi san pham thay the
+     SV -> DB: Cap nhat Da xu ly doi
+   else Hoan tien
+     SV --> KH: Huong dan gui san pham hoan
+     KH -> UI: Cap nhat thong tin gui hang
+     NV -> UI: Xac nhan nhan hang va kiem tra
+     UI -> SV: Gui ket qua kiem tra
+     alt San pham khong dat dieu kien hoan tien
+       SV -> DB: Cap nhat Tu choi va ly do
+       SV --> KH: Thong bao tu choi
+     else San pham dat dieu kien
+       SV -> PAY: Thuc hien hoan tien theo giao dich goc
+       PAY --> SV: Ket qua hoan tien
+       alt Hoan tien thanh cong
+         SV -> DB: Ghi nhan Da hoan tien
+         SV -> KHO: Yeu cau nhap lai neu hang con ban duoc
+         KHO -> DB: Cap nhat ton kho dung bien the (neu du dieu kien)
+         DB --> KHO: Ton kho da cap nhat
+       else Hoan tien that bai
+         SV -> DB: Ghi nhan can xu ly hoan tien
+       end
+     end
+   end
+   SV --> KH: Thong bao ket qua xu ly
+ end
+@enduml
+
+
+
+
+

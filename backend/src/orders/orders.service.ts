@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
+import { InventoryService } from '../inventory/inventory.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { assertTransition } from './order-state-machine';
@@ -24,7 +25,10 @@ const TOPPING_PRICES: Record<ToppingType, number> = {
 
 @Injectable()
 export class OrdersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly inventoryService: InventoryService,
+  ) {}
 
   async create(userId: string, dto: CreateOrderDto) {
     if (dto.items.length === 0) {
@@ -63,6 +67,13 @@ export class OrdersService {
           lineTotal: unitPrice * item.qty,
         };
       });
+
+      // Reserve stock with the same transaction that creates the order.
+      // If reservation or order creation fails, PostgreSQL rolls back both.
+      await this.inventoryService.reserveStockInTransaction(
+        transaction,
+        dto.items.map(({ productId, qty }) => ({ productId, qty })),
+      );
 
       const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
       return transaction.order.create({
