@@ -621,11 +621,6 @@ export default function Home() {
           </aside>
         </section>
       </main>
-      <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-right text-xs text-stone-500 sm:px-6 lg:px-8">
-        <Link href="/staff/login" className="hover:text-amber-800">
-          Đăng nhập nhân viên
-        </Link>
-      </footer>
       <AuthModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}

@@ -37,6 +37,16 @@ export class OrdersController {
     return this.ordersService.findAllForStaff();
   }
 
+  @Patch('admin/:id/status')
+  @UseGuards(StaffAuthGuard)
+  @ApiOperation({ summary: 'Update an order status as staff' })
+  updateStatusForStaff(
+    @Param('id') id: string,
+    @Body('status') status: OrderStatus,
+  ) {
+    return this.ordersService.updateStatusForStaff(id, status);
+  }
+
   @Patch(':id/status')
   @ApiOperation({ summary: 'Update order status' })
   updateStatus(

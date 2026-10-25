@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import Link from 'next/link';
-import { User, ChevronDown, Package, LogOut } from 'lucide-react';
+import { User, BriefcaseBusiness, ChevronDown, Package, LogOut } from 'lucide-react';
 
 interface UserNavProps {
   currentUser: any;
@@ -26,14 +26,25 @@ export default function UserNav({ currentUser, onOpenAuthModal, onLogout }: User
 
   if (!currentUser) {
     return (
-      <button
-        type="button"
-        onClick={onOpenAuthModal}
-        className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm cursor-pointer transition-transform duration-200 hover:bg-[#2a1b12] hover:scale-105"
-      >
-        <User className="w-3.5 h-3.5" />
-        <span>Đăng nhập</span>
-      </button>
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={onOpenAuthModal}
+          className="flex items-center gap-2 rounded-full bg-[#1b120d] px-4 py-2.5 text-sm font-medium text-white shadow-sm cursor-pointer transition-transform duration-200 hover:bg-[#2a1b12] hover:scale-105"
+        >
+          <User className="w-3.5 h-3.5" />
+          <span>Đăng nhập</span>
+        </button>
+        <Link
+          href="/staff/login"
+          aria-label="Đăng nhập nhân viên"
+          title="Đăng nhập nhân viên"
+          className="flex items-center gap-2 rounded-full border border-stone-300 bg-white px-3 py-2.5 text-sm font-medium text-stone-800 shadow-sm transition-colors hover:border-amber-700 hover:text-amber-800"
+        >
+          <BriefcaseBusiness className="h-3.5 w-3.5" />
+          <span className="hidden sm:inline">Nhân viên</span>
+        </Link>
+      </div>
     );
   }
 
