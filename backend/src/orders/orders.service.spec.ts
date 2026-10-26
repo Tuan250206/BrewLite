@@ -9,6 +9,7 @@ import {
   PaymentStatus,
 } from '@prisma/client';
 import { Test, TestingModule } from '@nestjs/testing';
+import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma.service';
 import { OrderStatus } from './order-status.enum';
 import { OrdersService } from './orders.service';
@@ -42,6 +43,7 @@ describe('OrdersService payment failure transitions', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
+        InventoryService,
         { provide: PrismaService, useValue: mockPrismaService },
       ],
     }).compile();
@@ -214,6 +216,7 @@ describe('OrdersService staff status updates', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
+        InventoryService,
         { provide: PrismaService, useValue: prisma },
       ],
     }).compile();
@@ -349,6 +352,7 @@ describe('OrdersService promotions', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         OrdersService,
+        InventoryService,
         { provide: PrismaService, useValue: mockPrismaService },
       ],
     }).compile();
@@ -371,6 +375,10 @@ describe('OrdersService promotions', () => {
     let ordersService: OrdersService;
     const transaction = {
       $queryRaw: jest.fn(),
+      product: {
+        updateMany: jest.fn(),
+        findUnique: jest.fn(),
+      },
       order: {
         findUnique: jest.fn(),
         updateMany: jest.fn(),
@@ -390,6 +398,7 @@ describe('OrdersService promotions', () => {
       userId: 'user-1',
       status: OrderStatus.PENDING,
       pointsRedeemed: 20,
+      items: [{ productId: 'product-1', qty: 2 }],
     };
     const reservation = {
       id: 'redeem-reservation-1',
@@ -401,7 +410,7 @@ describe('OrdersService promotions', () => {
     };
 
     beforeEach(async () => {
-      jest.clearAllMocks();
+      jest.resetAllMocks();
       prisma.$transaction.mockImplementation(
         (callback: (tx: typeof transaction) => Promise<unknown>) =>
           callback(transaction),
@@ -410,6 +419,8 @@ describe('OrdersService promotions', () => {
       transaction.order.findUnique.mockResolvedValue(order);
       transaction.payment.findFirst.mockResolvedValue(null);
       transaction.payment.updateMany.mockResolvedValue({ count: 0 });
+      transaction.product.updateMany.mockResolvedValue({ count: 1 });
+      transaction.product.findUnique.mockResolvedValue({ id: 'product-1' });
       transaction.loyaltyTransaction.findFirst.mockResolvedValue(reservation);
       transaction.loyaltyTransaction.updateMany.mockResolvedValue({ count: 1 });
       transaction.loyaltyTransaction.create.mockResolvedValue({});
@@ -423,6 +434,7 @@ describe('OrdersService promotions', () => {
       const module: TestingModule = await Test.createTestingModule({
         providers: [
           OrdersService,
+          InventoryService,
           { provide: PrismaService, useValue: prisma },
         ],
       }).compile();
@@ -442,7 +454,7 @@ describe('OrdersService promotions', () => {
         data: { status: LoyaltyTransactionStatus.RELEASED },
       });
       expect(transaction.user.updateMany).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
+        where: { id: 'user-1', loyaltyPoints: { gte: -20 } },
         data: { loyaltyPoints: { increment: 20 } },
       });
       expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
@@ -464,10 +476,7 @@ describe('OrdersService promotions', () => {
         },
         data: { status: OrderStatus.CANCELLED },
       });
-      expect(transaction.payment.updateMany).toHaveBeenCalledWith({
-        where: { orderId: order.id, status: PaymentStatus.PENDING },
-        data: { status: PaymentStatus.PAYMENT_FAILED },
-      });
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
 
       const lockQuery = transaction.$queryRaw.mock.calls[0][0] as TemplateStringsArray;
       expect(lockQuery.join('')).toContain('FOR UPDATE');
@@ -476,56 +485,274 @@ describe('OrdersService promotions', () => {
       );
     });
 
-    it('cancels a pending order with a pending payment and refunds reserved points', async () => {
-      transaction.payment.findFirst.mockResolvedValue(null);
-      transaction.payment.updateMany.mockResolvedValue({ count: 1 });
+    it('blocks cancellation while a payment is still pending at the gateway', async () => {
+      transaction.payment.findFirst.mockResolvedValueOnce({
+        id: 'pending-payment',
+      });
 
       await expect(
         ordersService.cancel('user-1', order.id),
-      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
-      expect(transaction.payment.updateMany).toHaveBeenCalledWith({
-        where: { orderId: order.id, status: PaymentStatus.PENDING },
-        data: { status: PaymentStatus.PAYMENT_FAILED },
-      });
-      expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: reservation.id,
-          status: LoyaltyTransactionStatus.RESERVED,
-        },
-        data: { status: LoyaltyTransactionStatus.RELEASED },
-      });
-      expect(transaction.user.updateMany).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-        data: { loyaltyPoints: { increment: 20 } },
-      });
+      ).rejects.toThrow('giao dịch thanh toán vẫn đang chờ xác nhận');
+      expect(transaction.payment.findFirst).toHaveBeenCalledTimes(1);
+      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
+      expect(transaction.user.updateMany).not.toHaveBeenCalled();
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+      expect(transaction.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        transaction.payment.findFirst.mock.invocationCallOrder[0],
+      );
     });
 
-    it('refuses cancellation when a payment has already succeeded', async () => {
-      transaction.payment.findFirst.mockResolvedValue({
-        id: 'payment-1',
-        status: PaymentStatus.PAID,
-      });
+    it('rejects a pending Order with an already paid Payment', async () => {
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'payment-1', status: PaymentStatus.PAID });
 
       await expect(
         ordersService.cancel('user-1', order.id),
-      ).rejects.toThrow('Không thể hủy đơn hàng đã thanh toán');
-      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+      ).rejects.toThrow('Trạng thái đơn không khớp');
       expect(transaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
       expect(transaction.user.updateMany).not.toHaveBeenCalled();
       expect(transaction.order.updateMany).not.toHaveBeenCalled();
     });
 
-    it('does not cancel an order already marked PAID', async () => {
+    it('rejects a PAID Order with no matching PAID Payment', async () => {
       transaction.order.findUnique.mockResolvedValue({
         ...order,
         status: OrderStatus.PAID,
       });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null);
 
       await expect(
         ordersService.cancel('user-1', order.id),
-      ).rejects.toThrow('Không thể hủy đơn hàng đã thanh toán');
+      ).rejects.toThrow('không tìm thấy giao dịch PAID tương ứng');
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('cancels a PAID order, refunds redeemed points, reverses EARN, and restores stock', async () => {
+      const paidRedeem = {
+        ...reservation,
+        status: LoyaltyTransactionStatus.POSTED,
+      };
+      const earned = {
+        id: 'earn-transaction-1',
+        userId: 'user-1',
+        pointsDelta: 50,
+        status: LoyaltyTransactionStatus.POSTED,
+        reversedBy: null,
+      };
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst
+        .mockResolvedValueOnce(paidRedeem)
+        .mockResolvedValueOnce(earned);
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+
+      expect(transaction.user.updateMany).toHaveBeenCalledWith({
+        where: { id: 'user-1', loyaltyPoints: { gte: 30 } },
+        data: { loyaltyPoints: { increment: -30 } },
+      });
+      expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'user-1',
+          orderId: order.id,
+          type: LoyaltyTransactionType.REDEEM_REFUND,
+          status: LoyaltyTransactionStatus.POSTED,
+          pointsDelta: 20,
+          idempotencyKey: `loyalty-refund:${paidRedeem.id}`,
+          reversesTransactionId: paidRedeem.id,
+        },
+      });
+      expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'user-1',
+          orderId: order.id,
+          type: LoyaltyTransactionType.EARN_REVERSAL,
+          status: LoyaltyTransactionStatus.POSTED,
+          pointsDelta: -50,
+          idempotencyKey: `loyalty-earn-reversal:${earned.id}`,
+          reversesTransactionId: earned.id,
+        },
+      });
+      expect(transaction.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1' },
+        data: { stock: { increment: 2 } },
+      });
+      expect(transaction.order.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: order.id,
+          userId: 'user-1',
+          status: OrderStatus.PAID,
+        },
+        data: { status: OrderStatus.CANCELLED },
+      });
+    });
+
+    it('cancels a PAID order without redeemed points and reverses its EARN', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+        pointsRedeemed: 0,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst.mockResolvedValue({
+        id: 'earn-transaction-1',
+        userId: 'user-1',
+        pointsDelta: 10,
+        status: LoyaltyTransactionStatus.POSTED,
+        reversedBy: null,
+      });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+      expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          type: LoyaltyTransactionType.EARN_REVERSAL,
+          pointsDelta: -10,
+        }),
+      });
+      expect(transaction.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1' },
+        data: { stock: { increment: 2 } },
+      });
+    });
+
+    it('rejects PAID cancellation when the current balance cannot cover EARN reversal', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst
+        .mockResolvedValueOnce({
+          ...reservation,
+          status: LoyaltyTransactionStatus.POSTED,
+        })
+        .mockResolvedValueOnce({
+          id: 'earn-transaction-1',
+          userId: 'user-1',
+          pointsDelta: 50,
+          status: LoyaltyTransactionStatus.POSTED,
+          reversedBy: null,
+        });
+      transaction.user.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow('Không đủ điểm hiện có');
+      expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+      expect(transaction.product.updateMany).not.toHaveBeenCalled();
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('restores stock when a PAID order has no Loyalty entries', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+        pointsRedeemed: 0,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst.mockResolvedValue(null);
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+      expect(transaction.user.updateMany).not.toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+      expect(transaction.product.updateMany).toHaveBeenCalledWith({
+        where: { id: 'product-1' },
+        data: { stock: { increment: 2 } },
+      });
+    });
+
+    it('does not cancel or restore stock twice for an already cancelled order', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.CANCELLED,
+      });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow(BadRequestException);
       expect(transaction.payment.findFirst).not.toHaveBeenCalled();
-      expect(transaction.payment.updateMany).not.toHaveBeenCalled();
+      expect(transaction.user.updateMany).not.toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+      expect(transaction.product.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('does not commit cancellation when restoring stock fails', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst
+        .mockResolvedValueOnce({
+          ...reservation,
+          status: LoyaltyTransactionStatus.POSTED,
+        })
+        .mockResolvedValueOnce({
+          id: 'earn-transaction-1',
+          userId: 'user-1',
+          pointsDelta: 10,
+          status: LoyaltyTransactionStatus.POSTED,
+          reversedBy: null,
+        });
+      transaction.product.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow(ConflictException);
+      expect(transaction.user.updateMany).toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.create).toHaveBeenCalledTimes(2);
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+      expect(transaction.order.findUniqueOrThrow).not.toHaveBeenCalled();
+    });
+
+    it('does not commit EARN balance reversal when its ledger entry fails', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+        pointsRedeemed: 0,
+      });
+      transaction.payment.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'paid-payment', status: PaymentStatus.PAID });
+      transaction.loyaltyTransaction.findFirst.mockResolvedValue({
+        id: 'earn-transaction-1',
+        userId: 'user-1',
+        pointsDelta: 10,
+        status: LoyaltyTransactionStatus.POSTED,
+        reversedBy: null,
+      });
+      transaction.loyaltyTransaction.create.mockRejectedValue(
+        new Error('EARN reversal ledger unavailable'),
+      );
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow('EARN reversal ledger unavailable');
+      expect(transaction.user.updateMany).toHaveBeenCalled();
+      expect(transaction.product.updateMany).not.toHaveBeenCalled();
       expect(transaction.order.updateMany).not.toHaveBeenCalled();
     });
 
