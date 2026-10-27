@@ -74,7 +74,9 @@ function getErrorMessage(error: unknown): string {
 }
 
 async function fetchProducts(): Promise<BackendProduct[]> {
-  const response = await fetch("http://localhost:3001/products");
+  const response = await fetch("http://localhost:3001/products", {
+    cache: 'no-store',
+  });
   if (!response.ok) {
     throw new Error("Lỗi khi tải danh sách sản phẩm");
   }
@@ -128,6 +130,40 @@ export default function Home() {
         setProductsError("Không thể tải thực đơn. Vui lòng thử tải lại trang.");
       })
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const refreshProducts = () => {
+      if (document.visibilityState !== 'visible') return;
+
+      void fetchProducts()
+        .then((data) => {
+          if (!active) return;
+          setProducts(data);
+          setProductsError(null);
+        })
+        .catch((err) => {
+          console.error('Không thể làm mới số lượng sản phẩm:', err);
+          if (active) {
+            setProductsError(
+              'Không thể cập nhật số lượng sản phẩm mới. Vui lòng tải lại trang.',
+            );
+          }
+        });
+    };
+
+    window.addEventListener('focus', refreshProducts);
+    window.addEventListener('pageshow', refreshProducts);
+    document.addEventListener('visibilitychange', refreshProducts);
+    const intervalId = window.setInterval(refreshProducts, 5_000);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshProducts);
+      window.removeEventListener('pageshow', refreshProducts);
+      document.removeEventListener('visibilitychange', refreshProducts);
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   useEffect(() => {

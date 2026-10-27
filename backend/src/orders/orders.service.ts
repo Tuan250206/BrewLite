@@ -96,62 +96,77 @@ export class OrdersService {
   }
 
   async updateStatus(userId: string, orderId: string, status: OrderStatus) {
-    if (!Object.values(OrderStatus).includes(status)) {
-      throw new BadRequestException('Invalid order status');
-    }
-    const order = await this.prisma.order.findFirst({
-      where: { id: orderId, userId },
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
-
-    // Kiểm tra tính hợp lệ của việc chuyển đổi trạng thái (VD: PAID -> CANCELLED)
-    assertTransition(order.status as OrderStatus, status);
-
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status },
-    });
+    return this.transitionStatus(orderId, status, userId);
   }
 
   async updateStatusForStaff(orderId: string, status: OrderStatus) {
+    return this.transitionStatus(orderId, status);
+  }
+
+  async cancel(userId: string, orderId: string) {
+    return this.transitionStatus(orderId, OrderStatus.CANCELLED, userId, true);
+  }
+
+  private async transitionStatus(
+    orderId: string,
+    status: OrderStatus,
+    userId?: string,
+    badRequestOnOwnerMismatch = false,
+  ) {
     if (!Object.values(OrderStatus).includes(status)) {
       throw new BadRequestException('Invalid order status');
     }
 
-    const order = await this.prisma.order.findUnique({ where: { id: orderId } });
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await transaction.order.findUnique({
+        where: { id: orderId },
+        include: { items: { select: { productId: true, qty: true } } },
+      });
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+      if (userId && order.userId !== userId) {
+        if (badRequestOnOwnerMismatch) {
+          throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
+        }
+        throw new NotFoundException('Order not found');
+      }
 
-    assertTransition(order.status as OrderStatus, status);
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status },
-    });
-  }
+      assertTransition(order.status as OrderStatus, status);
 
-  async cancel(userId: string, orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
-    });
+      const update = await transaction.order.updateMany({
+        where: { id: orderId, status: order.status },
+        data: { status },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
+        );
+      }
 
-    if (!order) {
-      throw new NotFoundException('Không tìm thấy đơn hàng');
-    }
+      if (order.status === OrderStatus.PAID && status === OrderStatus.CANCELLED) {
+        const quantitiesByProduct = new Map<string, number>();
+        for (const item of order.items) {
+          quantitiesByProduct.set(
+            item.productId,
+            (quantitiesByProduct.get(item.productId) ?? 0) + item.qty,
+          );
+        }
 
-    if (order.userId !== userId) {
-      throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
-    }
+        for (const [productId, qty] of quantitiesByProduct) {
+          const result = await transaction.product.updateMany({
+            where: { id: productId },
+            data: { stock: { increment: qty } },
+          });
+          if (result.count !== 1) {
+            throw new NotFoundException(`Product not found: ${productId}`);
+          }
+        }
+      }
 
-    // Kiểm tra chuyển trạng thái hợp lệ thông qua assertTransition
-    assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
-
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status: OrderStatus.CANCELLED },
+      return transaction.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
     });
   }
 
