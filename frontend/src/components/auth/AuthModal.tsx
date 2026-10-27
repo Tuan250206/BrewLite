@@ -52,8 +52,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         const user = data.user || { email };
 
         if (token) {
-          localStorage.setItem('accessToken', token);
-          localStorage.setItem('currentUser', JSON.stringify(user));
+          sessionStorage.setItem('accessToken', token);
+          sessionStorage.setItem('currentUser', JSON.stringify(user));
           onSuccess(token, user);
           onClose();
         }
