@@ -28,7 +28,7 @@ export class InventoryService {
     );
   }
 
-  /** Reserve stock using a caller's transaction (for example, order creation). */
+  /** Reserve stock using a caller's transaction (for example, paid webhook). */
   async reserveStockInTransaction(
     transaction: Prisma.TransactionClient,
     items: StockRequest[],

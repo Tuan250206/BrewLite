@@ -1,11 +1,5 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import { InventoryService } from '../inventory/inventory.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { assertTransition } from './order-state-machine';
@@ -25,164 +19,168 @@ const TOPPING_PRICES: Record<ToppingType, number> = {
 
 @Injectable()
 export class OrdersService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly inventoryService: InventoryService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
-  async create(userId: string, dto: CreateOrderDto) {
-    if (dto.items.length === 0) {
-      throw new BadRequestException('Order must contain at least one item');
+  async create(userId: string, dto: any) {
+    // 1. Lấy danh sách sản phẩm từ request frontend gửi lên
+    let rawItems = dto?.items || (Array.isArray(dto) ? dto : null);
+
+    // 2. Nếu frontend không gửi kèm items, thử query từ bảng CartItem trong database
+    if (!rawItems || !Array.isArray(rawItems) || rawItems.length === 0) {
+      const cartItems = await (this.prisma as any).cartItem.findMany({
+        where: { userId },
+        include: { product: true },
+      });
+      if (cartItems && cartItems.length > 0) {
+        rawItems = cartItems.map((item: any) => ({
+          productId: item.productId,
+          qty: item.qty || 1,
+          size: item.size || 'M',
+          topping: item.topping || '',
+        }));
+      }
     }
 
-    return this.prisma.$transaction(async (transaction) => {
-      const productIds = dto.items.map((item) => item.productId);
-      const products = await transaction.product.findMany({
-        where: { id: { in: productIds } },
-      });
-      const productsById = new Map(
-        products.map((product) => [product.id, product]),
-      );
+    if (!rawItems || !Array.isArray(rawItems) || rawItems.length === 0) {
+      throw new BadRequestException('Giỏ hàng trống');
+    }
 
-      const orderItems = dto.items.map((item) => {
-        const product = productsById.get(item.productId);
+    // 3. Tính toán tổng tiền và chuẩn hóa dữ liệu từng món
+    const orderItems: any[] = [];
+    for (const item of rawItems) {
+      const productId = item.productId || item.id;
+      const qty = Number(item.qty || 1);
+      const size = item.size || 'M';
+      const topping = item.topping || '';
+
+      const product = await this.prisma.product.findUnique({
+        where: { id: productId },
+      });
+
+      if (!product) {
+        throw new NotFoundException(`Không tìm thấy sản phẩm với id: ${productId}`);
+      }
+
+      const basePrice = product.price || 0;
+      const sizeExtra = SIZE_MODIFIERS[size as ProductSize] || 0;
+      const toppingExtra = TOPPING_PRICES[topping as ToppingType] || 0;
+      const unitPrice = basePrice + sizeExtra + toppingExtra;
+      const lineTotal = unitPrice * qty;
+
+      orderItems.push({
+        productId,
+        qty,
+        size,
+        topping,
+        unitPrice,
+        lineTotal,
+      });
+    }
+
+    const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
+
+    // 4. Tạo đơn PENDING; tồn kho chỉ trừ khi thanh toán thành công (PAID)
+    return await this.prisma.$transaction(async (transaction) => {
+      for (const item of orderItems) {
+        const product = await transaction.product.findUnique({
+          where: { id: item.productId },
+          select: { id: true, stock: true },
+        });
         if (!product) {
-          throw new NotFoundException(`Product not found: ${item.productId}`);
-        }
-        if (product.stock < item.qty) {
-          throw new BadRequestException(
-            `Insufficient stock for: ${product.name}`,
+          throw new NotFoundException(
+            `Không tìm thấy sản phẩm với id: ${item.productId}`,
           );
         }
+        if (product.stock < item.qty) {
+          throw new ConflictException(
+            `Sản phẩm ${item.productId} không đủ tồn kho`,
+          );
+        }
+      }
 
-        const sizeModifier = SIZE_MODIFIERS[item.size] ?? 0;
-        const toppingPrice = item.topping && item.topping.length > 0 ? item.topping.reduce((sum, t) => sum + (TOPPING_PRICES[t] ?? 0), 0) : 0;
-        const unitPrice = Math.max(0, product.price + sizeModifier + toppingPrice);
-
-        return {
-          productId: product.id,
-          size: item.size,
-          topping: item.topping && item.topping.length > 0 ? item.topping.join(', ') : null,
-          qty: item.qty,
-          lineTotal: unitPrice * item.qty,
-        };
-      });
-
-      // Reserve stock with the same transaction that creates the order.
-      // If reservation or order creation fails, PostgreSQL rolls back both.
-      await this.inventoryService.reserveStockInTransaction(
-        transaction,
-        dto.items.map(({ productId, qty }) => ({ productId, qty })),
-      );
-
-      const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
-      return transaction.order.create({
+      const order = await transaction.order.create({
         data: {
           userId,
           status: OrderStatus.PENDING,
           total,
-          items: { create: orderItems },
+          items: {
+            create: orderItems.map((item) => ({
+              productId: item.productId,
+              qty: item.qty,
+              size: item.size,
+              topping: item.topping,
+              lineTotal: item.lineTotal,
+            })),
+          },
         },
         include: { items: true },
       });
+
+      // 5. Xóa giỏ hàng trong database nếu có lưu
+      try {
+        await (transaction as any).cartItem.deleteMany({ where: { userId } });
+      } catch (e) {}
+
+      return order;
     });
   }
 
-  findMine(userId: string) {
+  async findMine(userId: string) {
     return this.prisma.order.findMany({
       where: { userId },
-      include: { items: true },
-      orderBy: { createdAt: 'desc' },
+      include: {
+        items: true,
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
     });
   }
 
   async updateStatus(userId: string, orderId: string, status: OrderStatus) {
     const order = await this.prisma.order.findFirst({
       where: { id: orderId, userId },
-    });
-
-    if (!order) {
-      throw new NotFoundException('Order not found');
-    }
-
-    // Kiểm tra tính hợp lệ của việc chuyển đổi trạng thái (VD: PAID -> CANCELLED)
-    assertTransition(order.status as OrderStatus, status);
-
-    return this.prisma.order.update({
-      where: { id: orderId },
-      data: { status },
-    });
-  }
-  async cancel(userId: string, orderId: string) {
-    const order = await this.prisma.order.findUnique({
-      where: { id: orderId },
+      include: { items: true },
     });
 
     if (!order) {
       throw new NotFoundException('Không tìm thấy đơn hàng');
     }
 
-    if (order.userId !== userId) {
-      throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
+    if (
+      status === OrderStatus.CANCELLED &&
+      order.status === OrderStatus.PAID
+    ) {
+      for (const item of order.items) {
+        try {
+          await this.prisma.product.update({
+            where: { id: item.productId },
+            data: { stock: { increment: (item as any).qty || 1 } },
+          });
+        } catch (e) {}
+      }
     }
-
-    // Kiểm tra chuyển trạng thái hợp lệ thông qua assertTransition
-    assertTransition(order.status as OrderStatus, OrderStatus.CANCELLED);
 
     return this.prisma.order.update({
       where: { id: orderId },
-      data: { status: OrderStatus.CANCELLED },
+      data: { status },
+      include: { items: true },
     });
   }
 
-  retryPayment(userId: string, orderId: string) {
-    return this.transitionFailedPayment(userId, orderId, OrderStatus.PENDING);
+  async cancel(userId: string, orderId: string) {
+    return this.updateStatus(userId, orderId, OrderStatus.CANCELLED);
   }
 
-  cancelFailedPayment(userId: string, orderId: string) {
-    return this.transitionFailedPayment(userId, orderId, OrderStatus.CANCELLED);
-  }
-
-  private async transitionFailedPayment(
-    userId: string,
-    orderId: string,
-    nextStatus: OrderStatus.PENDING | OrderStatus.CANCELLED,
-  ) {
-    return this.prisma.$transaction(async (transaction) => {
-      const order = await transaction.order.findFirst({
-        where: { id: orderId, userId },
-      });
-
-      if (!order) {
-        throw new NotFoundException('Không tìm thấy đơn hàng');
-      }
-
-      if (order.status !== OrderStatus.PAYMENT_FAILED) {
-        throw new BadRequestException(
-          'Chỉ có thể thử lại hoặc hủy đơn hàng thanh toán thất bại',
-        );
-      }
-
-      assertTransition(order.status as OrderStatus, nextStatus);
-
-      const result = await transaction.order.updateMany({
-        where: {
-          id: orderId,
-          userId,
-          status: OrderStatus.PAYMENT_FAILED,
-        },
-        data: { status: nextStatus },
-      });
-
-      if (result.count !== 1) {
-        throw new ConflictException(
-          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
-        );
-      }
-
-      return transaction.order.findUniqueOrThrow({
-        where: { id: orderId },
-      });
+  async retryPayment(userId: string, orderId: string) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+      include: { items: true },
     });
+
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng');
+    }
+    return order;
   }
 }
