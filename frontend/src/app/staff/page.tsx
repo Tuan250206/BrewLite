@@ -543,6 +543,24 @@ export default function StaffDashboardPage() {
                                 : `Chuyển sang ${ORDER_STATUS_LABELS[NEXT_ORDER_STATUSES[order.status]!]}`}
                             </button>
                           )}
+                          {order.status === 'PAID' && (
+                            <button
+                              type="button"
+                              disabled={updatingOrderId === order.id}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    `Hủy đơn hàng #${order.id.slice(0, 8)}?`,
+                                  )
+                                ) {
+                                  void updateOrderStatus(order, 'CANCELLED');
+                                }
+                              }}
+                              className="mt-2 block font-semibold text-red-700 hover:underline disabled:cursor-wait disabled:opacity-50"
+                            >
+                              Hủy đơn hàng
+                            </button>
+                          )}
                         </td>
                         <td className="whitespace-nowrap px-4 py-4">
                           <button

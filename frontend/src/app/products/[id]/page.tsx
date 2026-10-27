@@ -40,7 +40,9 @@ export default function ProductDetailPage() {
   useEffect(() => {
     if (!productId) return;
 
-    fetch(`http://localhost:3001/products/${productId}`)
+    fetch(`http://localhost:3001/products/${productId}`, {
+      cache: 'no-store',
+    })
       .then((res) => {
         if (!res.ok) throw new Error('Không tìm thấy sản phẩm');
         return res.json();

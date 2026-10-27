@@ -10,16 +10,16 @@ describe('OrdersService payment failure transitions', () => {
   const mockTransaction = {
     order: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+    },
+    product: {
+      updateMany: jest.fn(),
     },
   };
   const mockPrismaService = {
     $transaction: jest.fn(),
-    order: {
-      findUnique: jest.fn(),
-      update: jest.fn(),
-    },
   };
   const failedOrder = {
     id: 'order-1',
@@ -42,7 +42,12 @@ describe('OrdersService payment failure transitions', () => {
         callback(mockTransaction),
     );
     mockTransaction.order.findFirst.mockResolvedValue(failedOrder);
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      items: [],
+    });
     mockTransaction.order.updateMany.mockResolvedValue({ count: 1 });
+    mockTransaction.product.updateMany.mockResolvedValue({ count: 1 });
     mockTransaction.order.findUniqueOrThrow.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.resolve({ ...failedOrder, id: where.id }),
@@ -109,11 +114,12 @@ describe('OrdersService payment failure transitions', () => {
   });
 
   it('allows staff to advance a paid order to PREPARING', async () => {
-    mockPrismaService.order.findUnique.mockResolvedValue({
+    mockTransaction.order.findUnique.mockResolvedValue({
       ...failedOrder,
       status: OrderStatus.PAID,
+      items: [],
     });
-    mockPrismaService.order.update.mockResolvedValue({
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
       ...failedOrder,
       status: OrderStatus.PREPARING,
     });
@@ -121,9 +127,61 @@ describe('OrdersService payment failure transitions', () => {
     await expect(
       ordersService.updateStatusForStaff('order-1', OrderStatus.PREPARING),
     ).resolves.toMatchObject({ status: OrderStatus.PREPARING });
-    expect(mockPrismaService.order.update).toHaveBeenCalledWith({
-      where: { id: 'order-1' },
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
       data: { status: OrderStatus.PREPARING },
+    });
+  });
+
+  it('allows staff to cancel a paid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+      items: [
+        { productId: 'product-1', qty: 2 },
+        { productId: 'product-1', qty: 1 },
+        { productId: 'product-2', qty: 3 },
+      ],
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
+      data: { status: OrderStatus.CANCELLED },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'product-1' },
+      data: { stock: { increment: 3 } },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'product-2' },
+      data: { stock: { increment: 3 } },
+    });
+  });
+
+  it('restores stock when a customer cancels a paid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+      items: [{ productId: 'product-1', qty: 2 }],
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatus('user-1', 'order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+    expect(mockTransaction.product.updateMany).toHaveBeenCalledWith({
+      where: { id: 'product-1' },
+      data: { stock: { increment: 2 } },
     });
   });
 
@@ -131,6 +189,6 @@ describe('OrdersService payment failure transitions', () => {
     await expect(
       ordersService.updateStatusForStaff('order-1', 'UNKNOWN' as OrderStatus),
     ).rejects.toThrow(BadRequestException);
-    expect(mockPrismaService.order.findUnique).not.toHaveBeenCalled();
+    expect(mockTransaction.order.findUnique).not.toHaveBeenCalled();
   });
 });
