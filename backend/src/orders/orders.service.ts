@@ -1,6 +1,5 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
-import { InventoryService } from '../inventory/inventory.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { assertTransition } from './order-state-machine';
@@ -20,10 +19,7 @@ const TOPPING_PRICES: Record<ToppingType, number> = {
 
 @Injectable()
 export class OrdersService {
-  constructor(
-    private readonly prisma: PrismaService,
-    private readonly inventoryService: InventoryService,
-  ) {}
+  constructor(private readonly prisma: PrismaService) {}
 
   async create(userId: string, dto: any) {
     // 1. Lấy danh sách sản phẩm từ request frontend gửi lên
@@ -83,12 +79,24 @@ export class OrdersService {
 
     const total = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
 
-    // 4. Thực hiện transaction để giữ kho và tạo đơn hàng chính xác theo Schema
+    // 4. Tạo đơn PENDING; tồn kho chỉ trừ khi thanh toán thành công (PAID)
     return await this.prisma.$transaction(async (transaction) => {
-      await this.inventoryService.reserveStockInTransaction(
-        transaction,
-        orderItems.map((item) => ({ productId: item.productId, qty: item.qty })),
-      );
+      for (const item of orderItems) {
+        const product = await transaction.product.findUnique({
+          where: { id: item.productId },
+          select: { id: true, stock: true },
+        });
+        if (!product) {
+          throw new NotFoundException(
+            `Không tìm thấy sản phẩm với id: ${item.productId}`,
+          );
+        }
+        if (product.stock < item.qty) {
+          throw new ConflictException(
+            `Sản phẩm ${item.productId} không đủ tồn kho`,
+          );
+        }
+      }
 
       const order = await transaction.order.create({
         data: {
@@ -139,7 +147,10 @@ export class OrdersService {
       throw new NotFoundException('Không tìm thấy đơn hàng');
     }
 
-    if (status === OrderStatus.CANCELLED && order.status !== OrderStatus.CANCELLED) {
+    if (
+      status === OrderStatus.CANCELLED &&
+      order.status === OrderStatus.PAID
+    ) {
       for (const item of order.items) {
         try {
           await this.prisma.product.update({

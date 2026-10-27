@@ -89,29 +89,20 @@ describe('Inventory concurrency (e2e)', () => {
     expect(productAfterRequests?.stock).toBe(0);
   });
 
-  it('chỉ tạo một đơn khi hai yêu cầu đặt món cuối cùng chạy đồng thời', async () => {
+  it('tạo đơn PENDING không trừ tồn kho', async () => {
     const orderRequest = {
       items: [{ productId, size: ProductSize.M, qty: 1 }],
     };
 
-    const results = await Promise.allSettled([
-      ordersService.create(userId, orderRequest),
-      ordersService.create(userId, orderRequest),
-    ]);
+    await ordersService.create(userId, orderRequest);
 
-    expect(
-      results.filter((result) => result.status === 'fulfilled'),
-    ).toHaveLength(1);
-    expect(
-      results.filter((result) => result.status === 'rejected'),
-    ).toHaveLength(1);
-
-    const [productAfterRequests, ordersAfterRequests] = await Promise.all([
+    const [productAfterCreate, ordersAfterCreate] = await Promise.all([
       prisma.product.findUnique({ where: { id: productId } }),
       prisma.order.findMany({ where: { userId } }),
     ]);
 
-    expect(productAfterRequests?.stock).toBe(0);
-    expect(ordersAfterRequests).toHaveLength(1);
+    expect(productAfterCreate?.stock).toBe(1);
+    expect(ordersAfterCreate).toHaveLength(1);
+    expect(ordersAfterCreate[0]?.status).toBe('PENDING');
   });
 });
