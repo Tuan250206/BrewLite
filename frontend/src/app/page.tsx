@@ -93,7 +93,9 @@ function getErrorMessage(error: unknown): string {
 }
 
 async function fetchProducts(): Promise<BackendProduct[]> {
-  const response = await fetch("http://localhost:3001/products");
+  const response = await fetch("http://localhost:3001/products", {
+    cache: 'no-store',
+  });
   if (!response.ok) {
     throw new Error("Lỗi khi tải danh sách sản phẩm");
   }
@@ -152,15 +154,49 @@ export default function Home() {
 
   useEffect(() => {
     let active = true;
+    const refreshProducts = () => {
+      if (document.visibilityState !== 'visible') return;
+
+      void fetchProducts()
+        .then((data) => {
+          if (!active) return;
+          setProducts(data);
+          setProductsError(null);
+        })
+        .catch((err) => {
+          console.error('Không thể làm mới số lượng sản phẩm:', err);
+          if (active) {
+            setProductsError(
+              'Không thể cập nhật số lượng sản phẩm mới. Vui lòng tải lại trang.',
+            );
+          }
+        });
+    };
+
+    window.addEventListener('focus', refreshProducts);
+    window.addEventListener('pageshow', refreshProducts);
+    document.addEventListener('visibilitychange', refreshProducts);
+    const intervalId = window.setInterval(refreshProducts, 5_000);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshProducts);
+      window.removeEventListener('pageshow', refreshProducts);
+      document.removeEventListener('visibilitychange', refreshProducts);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
     void Promise.resolve().then(() => {
-      const token = localStorage.getItem('accessToken');
-      const userStr = localStorage.getItem('currentUser');
+      const token = sessionStorage.getItem('accessToken');
+      const userStr = sessionStorage.getItem('currentUser');
       if (!active || !token || !userStr) return;
 
       try {
         setCurrentUser(JSON.parse(userStr) as CurrentUser);
       } catch {
-        localStorage.removeItem('currentUser');
+        sessionStorage.removeItem('currentUser');
       }
     });
     return () => {
@@ -169,8 +205,8 @@ export default function Home() {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('currentUser');
+    sessionStorage.removeItem('accessToken');
+    sessionStorage.removeItem('currentUser');
     clearCart();
     setCurrentUser(null);
   };
@@ -181,7 +217,7 @@ export default function Home() {
       return;
     }
 
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setShowAuthModal(true);
       return;
@@ -199,7 +235,7 @@ export default function Home() {
     promotionCode?: string,
     pointsRedeemed = 0,
   ) => {
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setShowConfirmModal(false);
       setShowAuthModal(true);
@@ -302,7 +338,7 @@ export default function Home() {
   const updateFailedOrder = async (action: 'retry-payment' | 'cancel') => {
     if (!paymentFailedOrderId) return;
 
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setPaymentFailedOrderId(null);
       setShowAuthModal(true);
@@ -363,7 +399,7 @@ export default function Home() {
   const handleCancelPendingOrder = async () => {
     if (pendingOrderId) {
       try {
-        const token = localStorage.getItem('accessToken');
+        const token = sessionStorage.getItem('accessToken');
         if (token) {
           await fetch(`http://localhost:3001/orders/${pendingOrderId}/cancel`, {
             method: 'PATCH',
@@ -640,11 +676,6 @@ export default function Home() {
           </aside>
         </section>
       </main>
-      <footer className="mx-auto w-full max-w-7xl px-4 pb-8 text-right text-xs text-stone-500 sm:px-6 lg:px-8">
-        <Link href="/staff/login" className="hover:text-amber-800">
-          Đăng nhập nhân viên
-        </Link>
-      </footer>
       <AuthModal
         isOpen={showAuthModal}
         onClose={() => setShowAuthModal(false)}

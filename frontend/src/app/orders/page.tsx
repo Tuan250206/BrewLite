@@ -1,6 +1,8 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
+import { getAccessToken } from '@/lib/authToken';
 
 interface OrderItem {
   id: string;
@@ -22,6 +24,10 @@ interface Order {
 // Hàm hỗ trợ lấy token linh hoạt từ localStorage (hỗ trợ cả lưu trực tiếp lẫn qua store)
 const getToken = () => {
   if (typeof window === 'undefined') return '';
+
+  // sessionStorage (khách hàng) hoặc localStorage (nhân viên)
+  const scopedToken = getAccessToken();
+  if (scopedToken) return scopedToken;
   
   // Kiểm tra các key trực tiếp phổ biến
   const directToken = 
@@ -109,8 +115,11 @@ export default function OrdersPage() {
   };
 
   useEffect(() => {
-    void fetchOrders();
-    void fetchLoyaltyPoints();
+    // Giữ idiom defer của main để không gọi setState đồng bộ trong effect.
+    void Promise.resolve().then(() => {
+      void fetchOrders();
+      void fetchLoyaltyPoints();
+    });
   }, []);
 
   const handleCancelOrder = async (orderId: string) => {
@@ -159,6 +168,16 @@ export default function OrdersPage() {
 
   return (
     <div className="max-w-4xl mx-auto p-6">
+      {/* Nút quay lại trang chủ / Menu */}
+      <div className="mb-6">
+        <Link
+          href="/"
+          className="inline-flex items-center text-sm font-medium text-amber-700 hover:underline"
+        >
+          ← Quay lại trang chủ / Menu
+        </Link>
+      </div>
+
       <h1 className="text-2xl font-bold mb-6">Lịch sử đơn hàng</h1>
       <p className="mb-4 text-sm text-gray-600">
         Điểm Loyalty:{' '}
@@ -174,8 +193,11 @@ export default function OrdersPage() {
             <div key={order.id} className="border p-4 rounded-lg shadow-sm flex justify-between items-center bg-white">
               <div>
                 <p className="font-semibold">Mã đơn: #{order.id.slice(0, 8)}</p>
-                <p className="text-sm text-gray-600">Tổng tiền: {order.total.toLocaleString()} đ</p>
-                <p className="text-sm">Trạng thái: <span className="font-medium text-blue-600">{order.status}</span></p>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Thời gian: {new Date(order.createdAt).toLocaleString('vi-VN')}
+                </p>
+                <p className="text-sm text-gray-600 mt-1">Tổng tiền: {order.total.toLocaleString()} đ</p>
+                <p className="text-sm mt-0.5">Trạng thái: <span className="font-medium text-blue-600">{order.status}</span></p>
               </div>
               {/* Cho phép hủy đơn ở trạng thái PENDING hoặc PAID */}
               {['PENDING', 'PAID'].includes(order.status) && (

@@ -228,7 +228,23 @@ export class OrdersService {
       });
     });
   }
-  async cancel(userId: string, orderId: string) {
+
+  cancel(userId: string, orderId: string) {
+    return this.performCancellation(orderId, userId);
+  }
+
+  /**
+   * Một nguồn logic hủy duy nhất cho khách tự hủy (`ownerUserId` = id khách) và
+   * staff hủy (`ownerUserId` = null, chủ điểm lấy từ chính đơn hàng). Điểm được
+   * xử lý theo trạng thái đơn:
+   * - PENDING: điểm đang giữ (RESERVED) được giải phóng và hoàn lại cho khách.
+   * - PAID: hoàn điểm đã đổi (REDEEM_REFUND) và thu hồi điểm đã tích (EARN_REVERSAL).
+   * - PAYMENT_FAILED: điểm đã được hoàn ở webhook, chỉ kiểm tra tính nhất quán.
+   */
+  private async performCancellation(
+    orderId: string,
+    ownerUserId: string | null,
+  ) {
     return this.prisma.$transaction(async (transaction) => {
       const lockedOrders = await transaction.$queryRaw<Array<{ id: string }>>`
         SELECT "id" FROM "Order" WHERE "id" = ${orderId} FOR UPDATE
@@ -247,9 +263,20 @@ export class OrdersService {
         throw new NotFoundException('Không tìm thấy đơn hàng');
       }
 
-      if (order.userId !== userId) {
+      if (ownerUserId !== null && order.userId !== ownerUserId) {
         throw new BadRequestException('Bạn không có quyền hủy đơn hàng này');
       }
+
+      // Chủ sở hữu điểm luôn lấy từ đơn hàng: staff hủy hộ khách nên không dùng
+      // id nhân viên. Đơn khách vãng lai không có điểm để xử lý.
+      const ledgerUserId = order.userId;
+
+      if (order.pointsRedeemed > 0 && !ledgerUserId) {
+        throw new ConflictException(
+          'Đơn hàng có điểm đổi nhưng không xác định được chủ sở hữu điểm',
+        );
+      }
+
       if (
         order.status !== OrderStatus.PENDING &&
         order.status !== OrderStatus.PAID &&
@@ -315,7 +342,7 @@ export class OrdersService {
         });
         if (
           !reservation ||
-          reservation.userId !== userId ||
+          reservation.userId !== ledgerUserId ||
           reservation.pointsDelta !== -order.pointsRedeemed
         ) {
           throw new ConflictException(
@@ -390,7 +417,7 @@ export class OrdersService {
 
         if (earned) {
           if (
-            earned.userId !== userId ||
+            earned.userId !== ledgerUserId ||
             earned.status !== LoyaltyTransactionStatus.POSTED ||
             earned.pointsDelta < 0
           ) {
@@ -409,10 +436,10 @@ export class OrdersService {
         }
       }
 
-      if (redeemRefund > 0 || earnReversal > 0) {
+      if ((redeemRefund > 0 || earnReversal > 0) && ledgerUserId) {
         const balanceUpdate = await transaction.user.updateMany({
           where: {
-            id: userId,
+            id: ledgerUserId,
             loyaltyPoints: { gte: earnReversal - redeemRefund },
           },
           data: {
@@ -462,12 +489,57 @@ export class OrdersService {
       }
 
       const update = await transaction.order.updateMany({
-        where: {
-          id: orderId,
-          userId,
-          status: order.status,
-        },
+        where:
+          ownerUserId === null
+            ? { id: orderId, status: order.status }
+            : { id: orderId, userId: ownerUserId, status: order.status },
         data: { status: OrderStatus.CANCELLED },
+      });
+      if (update.count !== 1) {
+        throw new ConflictException(
+          'Đơn hàng vừa được xử lý bởi yêu cầu khác',
+        );
+      }
+
+      return transaction.order.findUniqueOrThrow({
+        where: { id: orderId },
+      });
+    });
+  }
+
+  /**
+   * Staff transitions (from main): chỉ áp dụng cho luồng vận hành của quầy.
+   * Stock và điểm đi qua service tương ứng để chỉ có một nguồn logic duy nhất,
+   * thay cho việc main tự update `product.stock` ngay trong transaction.
+   */
+  async updateStatusForStaff(orderId: string, status: OrderStatus) {
+    return this.transitionStatus(orderId, status);
+  }
+
+  private async transitionStatus(orderId: string, status: OrderStatus) {
+    if (!Object.values(OrderStatus).includes(status)) {
+      throw new BadRequestException('Invalid order status');
+    }
+
+    if (status === OrderStatus.CANCELLED) {
+      // Staff hủy đơn dùng chung pipeline với khách tự hủy: khoá dòng đơn, kiểm
+      // tra thanh toán, hoàn/thu hồi điểm rồi mới hoàn kho và đổi trạng thái.
+      return this.performCancellation(orderId, null);
+    }
+
+    return this.prisma.$transaction(async (transaction) => {
+      const order = await transaction.order.findUnique({
+        where: { id: orderId },
+      });
+      if (!order) {
+        throw new NotFoundException('Order not found');
+      }
+
+      assertTransition(order.status as OrderStatus, status);
+
+      const update = await transaction.order.updateMany({
+        where: { id: orderId, status: order.status },
+        data: { status },
       });
       if (update.count !== 1) {
         throw new ConflictException(

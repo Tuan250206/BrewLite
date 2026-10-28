@@ -2,7 +2,7 @@
 
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
-import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 
 interface AuthUser {
   id?: string;
@@ -18,7 +18,6 @@ interface AuthModalProps {
 }
 
 export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
-  const router = useRouter();
   const [isLogin, setIsLogin] = useState(true);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -60,15 +59,13 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         const token = data.accessToken || data.token;
         const user = data.user || { email };
 
+        if (user.role === 'STAFF') {
+          throw new Error('Tài khoản nhân viên vui lòng đăng nhập tại trang nhân viên.');
+        }
+
         if (token) {
-          if (user.role === 'STAFF') {
-            localStorage.setItem('accessToken', token);
-            localStorage.setItem('currentUser', JSON.stringify(user));
-            router.push('/staff');
-            return;
-          }
-          localStorage.setItem('accessToken', token);
-          localStorage.setItem('currentUser', JSON.stringify(user));
+          sessionStorage.setItem('accessToken', token);
+          sessionStorage.setItem('currentUser', JSON.stringify(user));
           onSuccess(token, user);
           onClose();
         }
@@ -128,8 +125,16 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         </div>
 
         {error && (
-          <div className="mb-3 p-2.5 rounded-lg bg-red-50 text-red-600 text-xs font-medium border border-red-200">
-            {error}
+          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-medium text-red-600">
+            <p>{error}</p>
+            {error.includes('Tài khoản nhân viên') && (
+              <Link
+                href="/staff/login"
+                className="mt-1 inline-block font-semibold text-amber-800 underline"
+              >
+                Đến trang đăng nhập nhân viên
+              </Link>
+            )}
           </div>
         )}
 

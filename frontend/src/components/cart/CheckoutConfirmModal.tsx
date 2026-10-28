@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { X, CheckCircle, CreditCard, Wallet, Tag } from 'lucide-react';
 import type { CartItem } from '@/stores/cartStore';
+import { getAccessToken } from '@/lib/authToken';
 
 interface ActivePromotion {
   id: string;
@@ -91,7 +92,7 @@ export default function CheckoutConfirmModal({
       return;
     }
 
-    const token = localStorage.getItem('accessToken');
+    const token = getAccessToken();
     if (!token) {
       setPromotions([]);
       setSelectedPromoId('');
@@ -169,7 +170,7 @@ export default function CheckoutConfirmModal({
 
     let active = true;
     const controller = new AbortController();
-    const token = localStorage.getItem('accessToken');
+    const token = getAccessToken();
 
     if (!token) {
       void Promise.resolve().then(() => {

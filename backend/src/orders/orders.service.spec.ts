@@ -11,6 +11,7 @@ import {
 import { Test, TestingModule } from '@nestjs/testing';
 import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma.service';
+import { ProductSize } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { OrdersService } from './orders.service';
 
@@ -823,7 +824,7 @@ describe('OrdersService promotions', () => {
     });
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 2 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 2 }],
       promotionCode: ' brew10 ',
     });
 
@@ -859,7 +860,7 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         promotionCode: 'OLD10',
       }),
     ).rejects.toThrow(BadRequestException);
@@ -889,7 +890,7 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         promotionCode: 'BREW10',
       }),
     ).rejects.toThrow('Cần thêm 10.000đ');
@@ -907,7 +908,7 @@ describe('OrdersService promotions', () => {
       );
 
       const result = await ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         promotionCode: 'BREW10',
       });
 
@@ -928,7 +929,7 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         promotionCode: 'SUMMER15',
       }),
     ).rejects.toThrow('Cần thêm 1.000đ');
@@ -944,7 +945,7 @@ describe('OrdersService promotions', () => {
     );
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
       promotionCode: 'SUMMER15',
     });
 
@@ -959,7 +960,7 @@ describe('OrdersService promotions', () => {
     );
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
       promotionCode: 'BREW40',
     });
 
@@ -972,7 +973,7 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         promotionCode: 'MISSING',
       }),
     ).rejects.toThrow(BadRequestException);
@@ -983,7 +984,7 @@ describe('OrdersService promotions', () => {
     mockTransaction.product.findMany.mockResolvedValue([product]);
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
     });
 
     expect(mockTransaction.promotion.findUnique).not.toHaveBeenCalled();
@@ -1006,7 +1007,7 @@ describe('OrdersService promotions', () => {
     });
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
       promotionCode: 'OTHER10',
     });
 
@@ -1021,7 +1022,7 @@ describe('OrdersService promotions', () => {
     );
 
     const result = await ordersService.create('user-1', {
-      items: [{ productId: 'product-1', size: 'M' as const, qty: 2 }],
+      items: [{ productId: 'product-1', size: ProductSize.M, qty: 2 }],
       promotionCode: 'BREW10',
       pointsRedeemed: 20,
     });
@@ -1059,7 +1060,7 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         pointsRedeemed: 10,
       }),
     ).rejects.toThrow('Số dư điểm thưởng không đủ');
@@ -1070,7 +1071,7 @@ describe('OrdersService promotions', () => {
   it('rejects redemption below the minimum of 10 points', async () => {
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         pointsRedeemed: 9,
       }),
     ).rejects.toThrow('tối thiểu 10 điểm');
@@ -1081,7 +1082,7 @@ describe('OrdersService promotions', () => {
   it('rejects redemption exceeding 50 percent of the post-promotion total', async () => {
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         pointsRedeemed: 296,
       }),
     ).rejects.toThrow('giới hạn 50%');
@@ -1104,7 +1105,7 @@ describe('OrdersService promotions', () => {
 
     const makeOrder = () =>
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         pointsRedeemed: 10,
       });
     const results = await Promise.all([
@@ -1125,12 +1126,313 @@ describe('OrdersService promotions', () => {
 
     await expect(
       ordersService.create('user-1', {
-        items: [{ productId: 'product-1', size: 'M' as const, qty: 1 }],
+        items: [{ productId: 'product-1', size: ProductSize.M, qty: 1 }],
         pointsRedeemed: 10,
       }),
     ).rejects.toThrow('Loyalty ledger unavailable');
     expect(mockTransaction.user.updateMany).toHaveBeenCalled();
     expect(mockTransaction.order.create).toHaveBeenCalled();
     expect(mockTransaction.loyaltyTransaction.create).toHaveBeenCalled();
+  });
+});
+
+// Giữ lại hành vi staff-transition của main, nhưng đi qua InventoryService
+// (nguồn duy nhất xử lý tồn kho) sau khi merge.
+describe('OrdersService staff transitions', () => {
+  let ordersService: OrdersService;
+
+  const mockTransaction = {
+    $queryRaw: jest.fn(),
+    order: {
+      findUnique: jest.fn(),
+      updateMany: jest.fn(),
+      findUniqueOrThrow: jest.fn(),
+    },
+    payment: { findFirst: jest.fn() },
+    loyaltyTransaction: {
+      findFirst: jest.fn(),
+      create: jest.fn(),
+      updateMany: jest.fn(),
+    },
+    user: { updateMany: jest.fn() },
+    product: { updateMany: jest.fn(), findUnique: jest.fn() },
+  };
+  const mockPrismaService = { $transaction: jest.fn() };
+  const paidOrder = {
+    id: 'order-1',
+    userId: 'user-1',
+    status: OrderStatus.PAID,
+    pointsRedeemed: 0,
+    items: [] as Array<{ productId: string; qty: number }>,
+  };
+  const redeemReservation = {
+    id: 'redeem-1',
+    userId: 'user-1',
+    pointsDelta: -20,
+    status: LoyaltyTransactionStatus.POSTED,
+    reversedBy: null as { id: string } | null,
+  };
+  const earnedTransaction = {
+    id: 'earn-1',
+    userId: 'user-1',
+    pointsDelta: 11,
+    status: LoyaltyTransactionStatus.POSTED,
+    reversedBy: null as { id: string } | null,
+  };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OrdersService,
+        InventoryService,
+        { provide: PrismaService, useValue: mockPrismaService },
+      ],
+    }).compile();
+
+    ordersService = module.get<OrdersService>(OrdersService);
+    jest.clearAllMocks();
+    mockPrismaService.$transaction.mockImplementation(
+      (callback: (transaction: typeof mockTransaction) => Promise<unknown>) =>
+        callback(mockTransaction),
+    );
+    mockTransaction.$queryRaw.mockResolvedValue([{ id: 'order-1' }]);
+    mockTransaction.order.findUnique.mockResolvedValue(paidOrder);
+    mockTransaction.order.updateMany.mockResolvedValue({ count: 1 });
+    mockTransaction.payment.findFirst.mockResolvedValue(null);
+    mockTransaction.loyaltyTransaction.findFirst.mockResolvedValue(null);
+    mockTransaction.loyaltyTransaction.create.mockResolvedValue({});
+    mockTransaction.loyaltyTransaction.updateMany.mockResolvedValue({
+      count: 1,
+    });
+    mockTransaction.user.updateMany.mockResolvedValue({ count: 1 });
+    mockTransaction.product.updateMany.mockResolvedValue({ count: 1 });
+    mockTransaction.product.findUnique.mockResolvedValue({ id: 'product-1' });
+    mockTransaction.order.findUniqueOrThrow.mockImplementation(
+      ({ where }: { where: { id: string } }) =>
+        Promise.resolve({ ...paidOrder, id: where.id }),
+    );
+  });
+
+  it('allows staff to advance a paid order to PREPARING', async () => {
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PREPARING,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.PREPARING),
+    ).resolves.toMatchObject({ status: OrderStatus.PREPARING });
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
+      data: { status: OrderStatus.PREPARING },
+    });
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refunds redeemed points and reverses earned points when staff cancels a paid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      pointsRedeemed: 20,
+      items: [
+        { productId: 'product-1', qty: 2 },
+        { productId: 'product-1', qty: 1 },
+        { productId: 'product-2', qty: 3 },
+      ],
+    });
+    mockTransaction.payment.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'payment-1', status: PaymentStatus.PAID });
+    mockTransaction.loyaltyTransaction.findFirst
+      .mockResolvedValueOnce(redeemReservation)
+      .mockResolvedValueOnce(earnedTransaction);
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+
+    // Hoàn 20 điểm đã đổi, thu hồi 11 điểm đã tích => net +9 vào ví điểm.
+    expect(mockTransaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1', loyaltyPoints: { gte: -9 } },
+      data: { loyaltyPoints: { increment: 9 } },
+    });
+    expect(
+      mockTransaction.loyaltyTransaction.create,
+    ).toHaveBeenNthCalledWith(1, {
+      data: {
+        userId: 'user-1',
+        orderId: 'order-1',
+        type: LoyaltyTransactionType.REDEEM_REFUND,
+        status: LoyaltyTransactionStatus.POSTED,
+        pointsDelta: 20,
+        idempotencyKey: 'loyalty-refund:redeem-1',
+        reversesTransactionId: 'redeem-1',
+      },
+    });
+    expect(
+      mockTransaction.loyaltyTransaction.create,
+    ).toHaveBeenNthCalledWith(2, {
+      data: {
+        userId: 'user-1',
+        orderId: 'order-1',
+        type: LoyaltyTransactionType.EARN_REVERSAL,
+        status: LoyaltyTransactionStatus.POSTED,
+        pointsDelta: -11,
+        idempotencyKey: 'loyalty-earn-reversal:earn-1',
+        reversesTransactionId: 'earn-1',
+      },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'product-1' },
+      data: { stock: { increment: 3 } },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'product-2' },
+      data: { stock: { increment: 3 } },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenCalledTimes(2);
+    // Nhánh staff hủy hộ nên CAS không ràng buộc userId.
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
+      data: { status: OrderStatus.CANCELLED },
+    });
+  });
+
+  it('releases the reserved points when staff cancels an unpaid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PENDING,
+      pointsRedeemed: 20,
+      items: [],
+    });
+    mockTransaction.loyaltyTransaction.findFirst.mockResolvedValue({
+      ...redeemReservation,
+      status: LoyaltyTransactionStatus.RESERVED,
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED);
+
+    expect(mockTransaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'redeem-1',
+        status: LoyaltyTransactionStatus.RESERVED,
+      },
+      data: { status: LoyaltyTransactionStatus.RELEASED },
+    });
+    expect(mockTransaction.user.updateMany).toHaveBeenCalledWith({
+      where: { id: 'user-1', loyaltyPoints: { gte: -20 } },
+      data: { loyaltyPoints: { increment: 20 } },
+    });
+    expect(mockTransaction.loyaltyTransaction.create).toHaveBeenCalledTimes(1);
+    expect(mockTransaction.loyaltyTransaction.create).toHaveBeenCalledWith({
+      data: {
+        userId: 'user-1',
+        orderId: 'order-1',
+        type: LoyaltyTransactionType.REDEEM_REFUND,
+        status: LoyaltyTransactionStatus.POSTED,
+        pointsDelta: 20,
+        idempotencyKey: 'loyalty-refund:redeem-1',
+        reversesTransactionId: 'redeem-1',
+      },
+    });
+    // Đơn chưa thanh toán nên kho chưa từng bị trừ.
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps the ledger untouched when staff cancels a failed payment order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PAYMENT_FAILED,
+      pointsRedeemed: 20,
+      items: [],
+    });
+    mockTransaction.loyaltyTransaction.findFirst.mockResolvedValue({
+      ...redeemReservation,
+      status: LoyaltyTransactionStatus.RELEASED,
+      reversedBy: { id: 'refund-1' },
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+
+    // Webhook PAYMENT_FAILED đã hoàn điểm nên hủy đơn không được hoàn lần hai.
+    expect(mockTransaction.user.updateMany).not.toHaveBeenCalled();
+    expect(mockTransaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects the cancellation when the customer already spent the earned points', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      pointsRedeemed: 20,
+      items: [{ productId: 'product-1', qty: 1 }],
+    });
+    mockTransaction.payment.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 'payment-1', status: PaymentStatus.PAID });
+    mockTransaction.loyaltyTransaction.findFirst
+      .mockResolvedValueOnce(redeemReservation)
+      .mockResolvedValueOnce(earnedTransaction);
+    mockTransaction.user.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow(
+      new ConflictException(
+        'Không đủ điểm hiện có để thu hồi điểm tích lũy của đơn hàng',
+      ),
+    );
+    expect(mockTransaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects the cancellation while a payment is awaiting confirmation', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      items: [{ productId: 'product-1', qty: 1 }],
+    });
+    mockTransaction.payment.findFirst.mockResolvedValue({ id: 'payment-1' });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow(
+      new ConflictException(
+        'Không thể hủy đơn khi giao dịch thanh toán vẫn đang chờ xác nhận',
+      ),
+    );
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects cancelling an order that is already being prepared', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PREPARING,
+      items: [{ productId: 'product-1', qty: 1 }],
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unknown order status for staff updates', async () => {
+    await expect(
+      ordersService.updateStatusForStaff('order-1', 'UNKNOWN' as OrderStatus),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockTransaction.order.findUnique).not.toHaveBeenCalled();
   });
 });

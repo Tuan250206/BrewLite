@@ -61,7 +61,9 @@ export class CreateOrderDto {
   @IsOptional()
   @IsInt()
   @Min(0)
-  pointsRedeemed = 0;
+  // Optional ở tầng type: client được phép bỏ qua, giá trị mặc định 0 do
+  // OrdersService.create() chuẩn hoá qua `dto.pointsRedeemed ?? 0`.
+  pointsRedeemed?: number = 0;
 
   @ApiPropertyOptional({ example: 'BREW10' })
   @IsOptional()
