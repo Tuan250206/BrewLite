@@ -1,0 +1,139 @@
+@startuml
+ title Activity - Yeu cau doi tra / hoan tien (Khach hang gui)
+ start
+ :Khach hang mo lich su don hang;
+ :Chon don hang can ho tro;
+ if (Don hang da giao va con trong thoi han doi tra?) then (Co)
+   :Chon san pham can doi tra;
+   if (Loai yeu cau la doi size?) then (Co)
+     :Doi size;
+     :Chon size muon doi;
+   else
+     if (Loai yeu cau la san pham loi?) then (Co)
+       :San pham loi;
+       :Chon ly do loi;
+     else
+       :Hoan tien;
+       :Chon ly do hoan tien;
+     endif
+   endif
+   :Nhap mo ta va dinh kem anh minh chung neu co;
+   while (Thong tin yeu cau hop le?) is (Khong)
+     :Hien thi loi va yeu cau bo sung thong tin;
+     :Cap nhat thong tin yeu cau;
+   endwhile (Co)
+   :Gui yeu cau doi tra / hoan tien;
+   :He thong luu yeu cau o trang thai Cho duyet;
+   :Thong bao ma yeu cau va trang thai cho khach hang;
+ else (Khong)
+   :Thong bao don hang khong du dieu kien;
+ endif
+ stop
+@enduml
+
+@startuml
+ title Activity - Xu ly duyet doi tra va hoan tien
+ start
+ :Nhan vien mo danh sach yeu cau Cho duyet;
+ :Chon yeu cau, xem don hang, ly do va anh minh chung;
+ if (Yeu cau du dieu kien va minh chung hop le?) then (Khong)
+   :Tu choi yeu cau va ghi ro ly do;
+   :He thong cap nhat trang thai Tu choi;
+   :Thong bao ket qua cho khach hang;
+ else (Co)
+   if (Phuong an xu ly?) then (Doi size / doi san pham)
+     :Huong dan khach gui san pham ve;
+     :Nhan hang va kiem tra tinh trang thuc te;
+     if (San pham du dieu kien nhap lai kho?) then (Co)
+       :Nhap lai so luong vao dung bien the size / mau;
+     else (Khong)
+       :Ghi nhan hang loi, khong cong vao ton ban duoc;
+     endif
+     :Chuan bi san pham thay the va tao yeu cau giao doi;
+     :Cap nhat trang thai Da xu ly doi;
+   else (Hoan tien)
+     :Tiep nhan san pham hoan va kiem tra thuc te;
+     if (San pham dat dieu kien hoan tien?) then (Co)
+       :Thuc hien hoan tien theo phuong thuc phu hop;
+       if (San pham du dieu kien ban lai?) then (Co)
+         :Nhap lai kho theo bien the;
+       else (Khong)
+         :Ghi nhan hang loi, khong cong vao ton ban duoc;
+       endif
+       :Cap nhat trang thai Da hoan tien;
+     else (Khong)
+       :Tu choi yeu cau va ghi ro ly do;
+       :He thong cap nhat trang thai Tu choi;
+     endif
+   endif
+   :Thong bao ket qua xu ly cho khach hang;
+ endif
+ stop
+@enduml
+
+@startuml
+ title Activity - Nhap kho san pham (Tao phieu nhap)
+ start
+ :Thu kho chon Tao phieu nhap;
+ :Chon hoac tao thong tin nha cung cap;
+ :Nhap ngay nhap va thong tin chung tu;
+ :Them san pham vao phieu;
+ repeat
+   :Chon dong san pham va bien the size / mau;
+   :Nhap so luong va gia nhap;
+ repeat while (Con bien the can nhap?) is (Co)
+ -> Khong;
+ :He thong tinh tong so luong va gia tri phieu;
+ while (Thong tin phieu hop le?) is (Khong)
+   :Hien thi loi de thu kho chinh sua;
+   :Thu kho chinh sua thong tin phieu;
+   :He thong tinh lai tong so luong va gia tri phieu;
+ endwhile (Co)
+ :Thu kho xac nhan phieu nhap;
+ :He thong ghi nhan phieu nhap;
+ :Cong ton kho theo tung bien the size / mau;
+ :Luu nguoi tao va thoi diem nhap;
+ :Hien thi ma phieu va ton kho moi;
+ stop
+@enduml
+
+@startuml
+ title Activity - Kiem ke kho (Can bang ton kho)
+ start
+ :Thu kho tao phien kiem ke;
+ :Chon kho / khu vuc va pham vi san pham;
+ :He thong chot danh sach bien the va ton he thong;
+ repeat
+   :Thu kho dem so luong thuc te theo size / mau;
+   :Nhap so dem thuc te;
+ repeat while (Con bien the chua kiem ke?) is (Co)
+ -> Khong;
+ :He thong so sanh ton thuc te voi ton he thong;
+ if (Co chenh lech?) then (Khong)
+   :Xac nhan kiem ke khop;
+   :Luu bien ban kiem ke;
+ else (Co)
+   :Hien thi bien the lech va so luong chenh;
+   :Thu kho nhap ghi chu / nguyen nhan chenh lech;
+   :Trinh phieu dieu chinh de nguoi co quyen duyet;
+   if (Phieu dieu chinh duoc duyet?) then (Co)
+     if (Chenh lech tang hay giam?) then (Tang)
+       :Tao phieu dieu chinh tang ton;
+     else (Giam)
+       :Tao phieu dieu chinh giam ton;
+     endif
+     :He thong cap nhat ton kho theo bien the;
+     :Luu bien ban, nguoi duyet va lich su dieu chinh;
+     :Hien thi ton kho sau kiem ke;
+   else (Khong)
+     :Tra phieu de bo sung hoac kiem dem lai;
+     :Thu kho kiem dem lai bien the;
+   endif
+ endif
+ stop
+@enduml
+
+
+
+
+

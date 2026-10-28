@@ -12,18 +12,6 @@ export interface StockRequest {
   qty: number;
 }
 
-function validateStockRequests(items: StockRequest[]): void {
-  if (items.length === 0) {
-    throw new BadRequestException('Đơn hàng phải có ít nhất một sản phẩm');
-  }
-
-  for (const item of items) {
-    if (!Number.isInteger(item.qty) || item.qty <= 0) {
-      throw new BadRequestException('Số lượng phải là số nguyên lớn hơn 0');
-    }
-  }
-}
-
 @Injectable()
 export class InventoryService {
   constructor(private readonly prisma: PrismaService) {}
@@ -34,18 +22,18 @@ export class InventoryService {
    * current stock is still greater than or equal to the requested quantity.
    */
   async reserveStock(items: StockRequest[]) {
-    validateStockRequests(items);
+    this.validateItems(items);
     return this.prisma.$transaction((transaction) =>
       this.reserveStockInTransaction(transaction, items),
     );
   }
 
+  /** Reserve stock using a caller's transaction (for example, paid webhook). */
   async reserveStockInTransaction(
     transaction: Prisma.TransactionClient,
     items: StockRequest[],
   ) {
-    validateStockRequests(items);
-
+    this.validateItems(items);
     const reservedItems: StockRequest[] = [];
 
     for (const item of items) {
@@ -80,5 +68,17 @@ export class InventoryService {
     }
 
     return { reservedItems };
+  }
+
+  private validateItems(items: StockRequest[]) {
+    if (items.length === 0) {
+      throw new BadRequestException('Đơn hàng phải có ít nhất một sản phẩm');
+    }
+
+    for (const item of items) {
+      if (!Number.isInteger(item.qty) || item.qty <= 0) {
+        throw new BadRequestException('Số lượng phải là số nguyên lớn hơn 0');
+      }
+    }
   }
 }

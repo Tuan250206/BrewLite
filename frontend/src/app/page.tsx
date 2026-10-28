@@ -169,14 +169,14 @@ export default function Home() {
   useEffect(() => {
     let active = true;
     void Promise.resolve().then(() => {
-      const token = localStorage.getItem('accessToken');
-      const userStr = localStorage.getItem('currentUser');
+      const token = sessionStorage.getItem('accessToken');
+      const userStr = sessionStorage.getItem('currentUser');
       if (!active || !token || !userStr) return;
 
       try {
         setCurrentUser(JSON.parse(userStr) as CurrentUser);
       } catch {
-        localStorage.removeItem('currentUser');
+        sessionStorage.removeItem('currentUser');
       }
     });
     return () => {
@@ -185,8 +185,8 @@ export default function Home() {
   }, []);
 
   const handleLogout = () => {
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('currentUser');
+    sessionStorage.removeItem('accessToken');
+    sessionStorage.removeItem('currentUser');
     clearCart();
     setCurrentUser(null);
   };
@@ -197,7 +197,7 @@ export default function Home() {
       return;
     }
 
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setShowAuthModal(true);
       return;
@@ -249,7 +249,7 @@ export default function Home() {
     method: 'WALLET' | 'CARD',
     simulateFail: boolean,
   ) => {
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setShowConfirmModal(false);
       setShowAuthModal(true);
@@ -325,7 +325,7 @@ export default function Home() {
   const updateFailedOrder = async (action: 'retry-payment' | 'cancel') => {
     if (!paymentFailedOrderId) return;
 
-    const token = localStorage.getItem('accessToken');
+    const token = sessionStorage.getItem('accessToken');
     if (!token) {
       setPaymentFailedOrderId(null);
       setShowAuthModal(true);
@@ -381,7 +381,7 @@ export default function Home() {
   const handleCancelPendingOrder = async () => {
     if (pendingOrderId) {
       try {
-        const token = localStorage.getItem('accessToken');
+        const token = sessionStorage.getItem('accessToken');
         if (token) {
           await fetch(`http://localhost:3001/orders/${pendingOrderId}/cancel`, {
             method: 'PATCH',
