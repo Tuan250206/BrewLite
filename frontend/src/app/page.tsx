@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { Coffee, Plus, ShoppingBag, Loader2, Minus, Trash2 } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
@@ -19,6 +19,13 @@ interface BackendProduct {
   price: number;
   imageUrl?: string;
   stock: number;
+}
+
+interface CurrentUser {
+  id?: string;
+  email: string;
+  loyaltyPoints?: number;
+  role?: "CUSTOMER" | "STAFF";
 }
 
 interface PaymentGatewaySession {
@@ -51,8 +58,25 @@ const formatPrice = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+const subscribeToHydration = () => () => {};
+const getHydrationSnapshot = () => true;
+const getServerHydrationSnapshot = () => false;
+
+function getErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === "object" && error !== null && "message" in error) {
+    const message = error.message;
+    return Array.isArray(message)
+      ? message.join(", ")
+      : String(message ?? "");
+  }
+  return "";
+}
+
 async function fetchProducts(): Promise<BackendProduct[]> {
-  const response = await fetch("http://localhost:3001/products");
+  const response = await fetch("http://localhost:3001/products", {
+    cache: 'no-store',
+  });
   if (!response.ok) {
     throw new Error("Lỗi khi tải danh sách sản phẩm");
   }
@@ -64,7 +88,11 @@ export default function Home() {
   const [products, setProducts] = useState<BackendProduct[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [productsError, setProductsError] = useState<string | null>(null);
-  const [hydrated, setHydrated] = useState(false);
+  const hydrated = useSyncExternalStore(
+    subscribeToHydration,
+    getHydrationSnapshot,
+    getServerHydrationSnapshot,
+  );
 
   const items = useCartStore((state) => state.items);
   const removeItem = useCartStore((state) => state.removeItem);
@@ -72,7 +100,7 @@ export default function Home() {
   const totalItems = useCartStore((state) => state.totalItems);
   const totalPrice = useCartStore((state) => state.totalPrice);
   const addItem = useCartStore((state) => state.addItem);
-  const [currentUser, setCurrentUser] = useState<any>(null);
+  const [currentUser, setCurrentUser] = useState<CurrentUser | null>(null);
   const [showAuthModal, setShowAuthModal] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [outOfStockMessage, setOutOfStockMessage] = useState<string | null>(null);
@@ -92,10 +120,6 @@ export default function Home() {
   };
 
   useEffect(() => {
-    setHydrated(true);
-  }, []);
-
-  useEffect(() => {
     fetchProducts()
       .then((data) => {
         setProducts(data);
@@ -109,15 +133,55 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    const token = sessionStorage.getItem('accessToken');
-    const userStr = sessionStorage.getItem('currentUser');
-    if (token && userStr) {
+    let active = true;
+    const refreshProducts = () => {
+      if (document.visibilityState !== 'visible') return;
+
+      void fetchProducts()
+        .then((data) => {
+          if (!active) return;
+          setProducts(data);
+          setProductsError(null);
+        })
+        .catch((err) => {
+          console.error('Không thể làm mới số lượng sản phẩm:', err);
+          if (active) {
+            setProductsError(
+              'Không thể cập nhật số lượng sản phẩm mới. Vui lòng tải lại trang.',
+            );
+          }
+        });
+    };
+
+    window.addEventListener('focus', refreshProducts);
+    window.addEventListener('pageshow', refreshProducts);
+    document.addEventListener('visibilitychange', refreshProducts);
+    const intervalId = window.setInterval(refreshProducts, 5_000);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshProducts);
+      window.removeEventListener('pageshow', refreshProducts);
+      document.removeEventListener('visibilitychange', refreshProducts);
+      window.clearInterval(intervalId);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.resolve().then(() => {
+      const token = sessionStorage.getItem('accessToken');
+      const userStr = sessionStorage.getItem('currentUser');
+      if (!active || !token || !userStr) return;
+
       try {
-        setCurrentUser(JSON.parse(userStr));
+        setCurrentUser(JSON.parse(userStr) as CurrentUser);
       } catch {
-        setCurrentUser(null);
+        sessionStorage.removeItem('currentUser');
       }
-    }
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const handleLogout = () => {
@@ -168,10 +232,8 @@ export default function Home() {
       setPendingOrderId(String(orderData.id));
 
       setShowConfirmModal(true);
-    } catch (err: any) {
-      const message = Array.isArray(err.message)
-        ? err.message.join(', ')
-        : String(err.message ?? '');
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
 
       if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
         setOutOfStockMessage(message);
@@ -240,10 +302,8 @@ export default function Home() {
         orderId: pendingOrderId,
         mockEmail: paymentData.mockEmail,
       });
-    } catch (err: any) {
-      const message = Array.isArray(err.message)
-        ? err.message.join(', ')
-        : String(err.message ?? '');
+    } catch (err: unknown) {
+      const message = getErrorMessage(err);
       if (/stock|tồn kho|hết hàng|hết sản phẩm/i.test(message)) {
         setShowConfirmModal(false);
         setPendingOrderId(null);

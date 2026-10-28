@@ -14,6 +14,7 @@ describe('AuthService', () => {
     id: 'user-uuid-123',
     email: 'customer@example.com',
     passwordHash: '$2b$10$hashedpasswordstring',
+    role: 'CUSTOMER',
     loyaltyPoints: 0,
     createdAt: new Date(),
   };
@@ -69,6 +70,7 @@ describe('AuthService', () => {
         id: 'new-user-id',
         email: 'newuser@example.com',
         loyaltyPoints: 0,
+        role: 'CUSTOMER',
       });
 
       const result = await authService.register({
@@ -117,6 +119,33 @@ describe('AuthService', () => {
       expect(result).toHaveProperty('user');
       expect(result.user.email).toBe('customer@example.com');
       expect(result.user.loyaltyPoints).toBe(0);
+      expect(result.user.role).toBe('CUSTOMER');
+      expect(mockJwtService.signAsync).toHaveBeenCalledWith({
+        sub: mockUser.id,
+        email: mockUser.email,
+        role: 'CUSTOMER',
+      });
+    });
+
+    it('includes the staff role in the login response and JWT', async () => {
+      prismaService.user.findUnique.mockResolvedValue({
+        ...mockUser,
+        email: 'staff@example.com',
+        role: 'STAFF',
+        passwordHash: hashedPassword,
+      });
+
+      const result = await authService.login({
+        email: 'staff@example.com',
+        password: 'password123',
+      });
+
+      expect(result.user.role).toBe('STAFF');
+      expect(mockJwtService.signAsync).toHaveBeenCalledWith({
+        sub: mockUser.id,
+        email: 'staff@example.com',
+        role: 'STAFF',
+      });
     });
 
     it('Đăng nhập thất bại khi sai mật khẩu (ném ra UnauthorizedException)', async () => {

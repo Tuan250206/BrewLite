@@ -57,6 +57,25 @@ $ npm run test:e2e
 $ npm run test:cov
 ```
 
+## Nhân viên và quản lý khuyến mãi
+
+Đặt `STAFF_EMAIL` và `STAFF_PASSWORD` trong môi trường chạy lệnh seed để tạo
+hoặc cập nhật tài khoản nhân viên. Mật khẩu phải có ít nhất 8 ký tự; không
+đưa mật khẩu thật vào mã nguồn hoặc kho Git.
+
+PowerShell (thay giá trị bằng thông tin tài khoản do quản trị viên chọn):
+
+```powershell
+$env:STAFF_EMAIL = "staff@example.com"
+$env:STAFF_PASSWORD = "your-secure-password"
+npx prisma migrate deploy
+npx prisma db seed
+```
+
+Đăng nhập qua `/staff/login`. API xem đơn hàng tổng hợp và CRUD khuyến mãi yêu
+cầu JWT của người dùng có vai trò `STAFF`; tài khoản đăng ký công khai luôn
+được gán vai trò `CUSTOMER`.
+
 ## Deployment
 
 When you're ready to deploy your NestJS application to production, there are some key steps you can take to ensure it runs as efficiently as possible. Check out the [deployment documentation](https://docs.nestjs.com/deployment) for more information.

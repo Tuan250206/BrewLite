@@ -2,11 +2,19 @@
 
 import React, { useState } from 'react';
 import { Eye, EyeOff } from 'lucide-react';
+import Link from 'next/link';
+
+interface AuthUser {
+  id?: string;
+  email: string;
+  loyaltyPoints?: number;
+  role?: 'CUSTOMER' | 'STAFF';
+}
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess: (token: string, user: any) => void;
+  onSuccess: (token: string, user: AuthUser) => void;
 }
 
 export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps) {
@@ -51,6 +59,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         const token = data.accessToken || data.token;
         const user = data.user || { email };
 
+        if (user.role === 'STAFF') {
+          throw new Error('Tài khoản nhân viên vui lòng đăng nhập tại trang nhân viên.');
+        }
+
         if (token) {
           sessionStorage.setItem('accessToken', token);
           sessionStorage.setItem('currentUser', JSON.stringify(user));
@@ -63,8 +75,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         setPassword('');
         setConfirmPassword('');
       }
-    } catch (err: any) {
-      setError(Array.isArray(err.message) ? err.message.join(', ') : err.message);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Đã xảy ra lỗi.');
     } finally {
       setLoading(false);
     }
@@ -113,8 +125,16 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
         </div>
 
         {error && (
-          <div className="mb-3 p-2.5 rounded-lg bg-red-50 text-red-600 text-xs font-medium border border-red-200">
-            {error}
+          <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-medium text-red-600">
+            <p>{error}</p>
+            {error.includes('Tài khoản nhân viên') && (
+              <Link
+                href="/staff/login"
+                className="mt-1 inline-block font-semibold text-amber-800 underline"
+              >
+                Đến trang đăng nhập nhân viên
+              </Link>
+            )}
           </div>
         )}
 

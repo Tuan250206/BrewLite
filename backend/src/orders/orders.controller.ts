@@ -1,5 +1,6 @@
 import { Body, Controller, Get, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { StaffAuthGuard } from '../auth/staff-auth.guard';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { OrdersService } from './orders.service';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -27,6 +28,23 @@ export class OrdersController {
   @ApiOperation({ summary: 'Get the current user order history' })
   findMine(@Req() request: AuthenticatedRequest) {
     return this.ordersService.findMine(request.user.userId);
+  }
+
+  @Get('admin/all')
+  @UseGuards(StaffAuthGuard)
+  @ApiOperation({ summary: 'List all customer orders for staff' })
+  findAllForStaff() {
+    return this.ordersService.findAllForStaff();
+  }
+
+  @Patch('admin/:id/status')
+  @UseGuards(StaffAuthGuard)
+  @ApiOperation({ summary: 'Update an order status as staff' })
+  updateStatusForStaff(
+    @Param('id') id: string,
+    @Body('status') status: OrderStatus,
+  ) {
+    return this.ordersService.updateStatusForStaff(id, status);
   }
 
   @Patch(':id/status')

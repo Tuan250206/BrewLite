@@ -76,7 +76,7 @@ export default function OrdersPage() {
   };
 
   useEffect(() => {
-    fetchOrders();
+    void Promise.resolve().then(fetchOrders);
   }, []);
 
   const handleCancelOrder = async (orderId: string) => {
@@ -97,7 +97,8 @@ export default function OrdersPage() {
         return;
       }
 
-      fetchOrders();
+      // Tải lại danh sách sau khi hủy thành công
+      await fetchOrders();
     } catch (err) {
       alert('Đã xảy ra lỗi khi hủy đơn hàng.');
     }

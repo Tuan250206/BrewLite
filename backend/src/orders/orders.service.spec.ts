@@ -10,8 +10,12 @@ describe('OrdersService payment failure transitions', () => {
   const mockTransaction = {
     order: {
       findFirst: jest.fn(),
+      findUnique: jest.fn(),
       updateMany: jest.fn(),
       findUniqueOrThrow: jest.fn(),
+    },
+    product: {
+      updateMany: jest.fn(),
     },
   };
   const mockPrismaService = {
@@ -38,7 +42,12 @@ describe('OrdersService payment failure transitions', () => {
         callback(mockTransaction),
     );
     mockTransaction.order.findFirst.mockResolvedValue(failedOrder);
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      items: [],
+    });
     mockTransaction.order.updateMany.mockResolvedValue({ count: 1 });
+    mockTransaction.product.updateMany.mockResolvedValue({ count: 1 });
     mockTransaction.order.findUniqueOrThrow.mockImplementation(
       ({ where }: { where: { id: string } }) =>
         Promise.resolve({ ...failedOrder, id: where.id }),
@@ -102,5 +111,84 @@ describe('OrdersService payment failure transitions', () => {
       ordersService.cancelFailedPayment('user-1', 'order-1'),
     ).rejects.toThrow(BadRequestException);
     expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('allows staff to advance a paid order to PREPARING', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+      items: [],
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PREPARING,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.PREPARING),
+    ).resolves.toMatchObject({ status: OrderStatus.PREPARING });
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
+      data: { status: OrderStatus.PREPARING },
+    });
+  });
+
+  it('allows staff to cancel a paid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+      items: [
+        { productId: 'product-1', qty: 2 },
+        { productId: 'product-1', qty: 1 },
+        { productId: 'product-2', qty: 3 },
+      ],
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: { id: 'order-1', status: OrderStatus.PAID },
+      data: { status: OrderStatus.CANCELLED },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(1, {
+      where: { id: 'product-1' },
+      data: { stock: { increment: 3 } },
+    });
+    expect(mockTransaction.product.updateMany).toHaveBeenNthCalledWith(2, {
+      where: { id: 'product-2' },
+      data: { stock: { increment: 3 } },
+    });
+  });
+
+  it('restores stock when a customer cancels a paid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.PAID,
+      items: [{ productId: 'product-1', qty: 2 }],
+    });
+    mockTransaction.order.findUniqueOrThrow.mockResolvedValue({
+      ...failedOrder,
+      status: OrderStatus.CANCELLED,
+    });
+
+    await expect(
+      ordersService.updateStatus('user-1', 'order-1', OrderStatus.CANCELLED),
+    ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+    expect(mockTransaction.product.updateMany).toHaveBeenCalledWith({
+      where: { id: 'product-1' },
+      data: { stock: { increment: 2 } },
+    });
+  });
+
+  it('rejects an unknown order status for staff updates', async () => {
+    await expect(
+      ordersService.updateStatusForStaff('order-1', 'UNKNOWN' as OrderStatus),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockTransaction.order.findUnique).not.toHaveBeenCalled();
   });
 });
