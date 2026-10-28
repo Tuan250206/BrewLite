@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, Mail, X } from 'lucide-react';
 import Image from 'next/image';
+import { getAccessToken } from '@/lib/authToken';
 
 interface PaymentQrModalProps {
   session: {
@@ -51,7 +52,7 @@ export default function PaymentQrModal({
     let active = true;
     let timeoutId: ReturnType<typeof setTimeout>;
     const checkPaymentStatus = async () => {
-      const token = localStorage.getItem('accessToken');
+      const token = getAccessToken();
       if (!token) return;
 
       try {

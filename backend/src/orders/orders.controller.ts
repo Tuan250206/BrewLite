@@ -48,13 +48,13 @@ export class OrdersController {
   }
 
   @Patch(':id/status')
+  @UseGuards(StaffAuthGuard)
   @ApiOperation({ summary: 'Update order status' })
   updateStatus(
-    @Req() request: AuthenticatedRequest,
     @Param('id') id: string,
     @Body('status') status: OrderStatus,
   ) {
-    return this.ordersService.updateStatus(request.user.userId, id, status);
+    return this.ordersService.updateStatus(id, status);
   }
   
   @Patch(':id/retry-payment')

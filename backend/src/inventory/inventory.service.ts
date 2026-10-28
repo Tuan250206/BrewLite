@@ -70,6 +70,51 @@ export class InventoryService {
     return { reservedItems };
   }
 
+  async restoreStockInTransaction(
+    transaction: Prisma.TransactionClient,
+    items: StockRequest[],
+  ) {
+    this.validateItems(items);
+
+    const restoredItems = new Map<string, number>();
+    for (const item of items) {
+      restoredItems.set(
+        item.productId,
+        (restoredItems.get(item.productId) ?? 0) + item.qty,
+      );
+    }
+
+    for (const [productId, qty] of restoredItems) {
+      const result = await transaction.product.updateMany({
+        where: { id: productId },
+        data: { stock: { increment: qty } },
+      });
+
+      if (result.count === 0) {
+        const product = await transaction.product.findUnique({
+          where: { id: productId },
+          select: { id: true },
+        });
+        if (!product) {
+          throw new NotFoundException(
+            `Không tìm thấy sản phẩm có id ${productId}`,
+          );
+        }
+
+        throw new ConflictException(
+          `Không thể khôi phục tồn kho cho sản phẩm ${productId}`,
+        );
+      }
+    }
+
+    return {
+      restoredItems: Array.from(restoredItems, ([productId, qty]) => ({
+        productId,
+        qty,
+      })),
+    };
+  }
+
   private validateItems(items: StockRequest[]) {
     if (items.length === 0) {
       throw new BadRequestException('Đơn hàng phải có ít nhất một sản phẩm');

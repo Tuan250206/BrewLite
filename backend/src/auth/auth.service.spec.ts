@@ -2,7 +2,11 @@ import { Test, TestingModule } from '@nestjs/testing';
 import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma.service';
 import { JwtService } from '@nestjs/jwt';
-import { ConflictException, UnauthorizedException } from '@nestjs/common';
+import {
+  ConflictException,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import * as bcrypt from 'bcrypt';
 
 describe('AuthService', () => {
@@ -171,6 +175,28 @@ describe('AuthService', () => {
           password: 'password123',
         }),
       ).rejects.toThrow(UnauthorizedException);
+    });
+  });
+
+  describe('getLoyaltyPoints', () => {
+    it('returns the authenticated user current loyalty points', async () => {
+      prismaService.user.findUnique.mockResolvedValue({ loyaltyPoints: 100 });
+
+      await expect(
+        authService.getLoyaltyPoints(mockUser.id),
+      ).resolves.toEqual({ loyaltyPoints: 100 });
+      expect(prismaService.user.findUnique).toHaveBeenCalledWith({
+        where: { id: mockUser.id },
+        select: { loyaltyPoints: true },
+      });
+    });
+
+    it('rejects when the user account no longer exists', async () => {
+      prismaService.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        authService.getLoyaltyPoints(mockUser.id),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

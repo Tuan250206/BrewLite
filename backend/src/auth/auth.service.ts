@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
@@ -49,6 +50,19 @@ export class AuthService {
       loyaltyPoints: user.loyaltyPoints,
       role: user.role,
     });
+  }
+
+  async getLoyaltyPoints(userId: string) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: { loyaltyPoints: true },
+    });
+
+    if (!user) {
+      throw new NotFoundException('User account no longer exists');
+    }
+
+    return { loyaltyPoints: user.loyaltyPoints };
   }
 
   private async issueToken(user: {

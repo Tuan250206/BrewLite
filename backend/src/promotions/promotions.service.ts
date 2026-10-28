@@ -18,6 +18,26 @@ export class PromotionsService {
     });
   }
 
+  findActive(now = new Date()) {
+    return this.prisma.promotion.findMany({
+      where: {
+        isActive: true,
+        startsAt: { lte: now },
+        expiresAt: { gte: now },
+      },
+      orderBy: { discountPercent: 'desc' },
+      select: {
+        id: true,
+        code: true,
+        description: true,
+        discountPercent: true,
+        minimumOrderAmount: true,
+        startsAt: true,
+        expiresAt: true,
+      },
+    });
+  }
+
   async create(dto: CreatePromotionDto) {
     const code = dto.code.trim().toUpperCase();
     this.assertDateRange(dto.startsAt, dto.expiresAt);

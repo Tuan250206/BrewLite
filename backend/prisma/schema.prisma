@@ -29,27 +29,42 @@ enum UserRole {
   STAFF
 }
 
+enum LoyaltyTransactionType {
+  EARN
+  REDEEM
+  REDEEM_REFUND
+  EARN_REVERSAL
+}
+
+enum LoyaltyTransactionStatus {
+  RESERVED
+  POSTED
+  RELEASED
+}
+
 // Thực thể User (Mục 12.2 & Task 7)
 model User {
-  id            String     @id @default(uuid())
-  email         String     @unique
-  passwordHash  String
-  role          UserRole   @default(CUSTOMER)
-  loyaltyPoints Int        @default(0)
-  createdAt     DateTime   @default(now())
-  orders        Order[]
-  cartItems     CartItem[]
+  id                  String               @id @default(uuid())
+  email               String               @unique
+  passwordHash        String
+  role                UserRole             @default(CUSTOMER)
+  loyaltyPoints       Int                  @default(0)
+  createdAt           DateTime             @default(now())
+  orders              Order[]
+  loyaltyTransactions LoyaltyTransaction[]
+  cartItems           CartItem[]
 }
 
 model Promotion {
-  id              String   @id @default(uuid())
-  code            String   @unique
-  description     String
-  discountPercent Float
-  startsAt        DateTime
-  expiresAt       DateTime
-  isActive        Boolean  @default(true)
-  createdAt       DateTime @default(now())
+  id                 String   @id @default(uuid())
+  code               String   @unique
+  description        String
+  discountPercent    Float
+  minimumOrderAmount Int      @default(0)
+  startsAt           DateTime
+  expiresAt          DateTime
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
 }
 
 // Thực thể Product (Mục 12.2 & Task 2)
@@ -84,14 +99,19 @@ model CartItem {
 
 // Thực thể Order (Mục 12.2 & Task 6)
 model Order {
-  id        String      @id @default(uuid())
-  userId    String?
-  user      User?       @relation(fields: [userId], references: [id])
-  status    OrderStatus @default(PENDING)
-  total     Float
-  createdAt DateTime    @default(now())
-  items     OrderItem[]
-  payments  Payment[]
+  id                       String               @id @default(uuid())
+  userId                   String?
+  user                     User?                @relation(fields: [userId], references: [id])
+  status                   OrderStatus          @default(PENDING)
+  total                    Float
+  promotionCode            String?
+  promoDiscount            Float                @default(0)
+  pointsRedeemed           Int                  @default(0)
+  createdAt                DateTime             @default(now())
+  items                    OrderItem[]
+  payments                 Payment[]
+  loyaltyTransactions      LoyaltyTransaction[] @relation("OrderLoyaltyTransactions")
+  earnedLoyaltyTransaction LoyaltyTransaction?  @relation("OrderEarnedLoyalty")
 }
 
 // Thực thể OrderItem (Mục 12.2 & Task 4, 5)
@@ -109,21 +129,47 @@ model OrderItem {
 
 // Thực thể Payment (Mục 12.2 & Task 8, 10 - Idempotent)
 model Payment {
-  id                    String        @id @default(uuid())
+  id                    String               @id @default(uuid())
   orderId               String
-  order                 Order         @relation(fields: [orderId], references: [id])
-  idempotencyKey        String        @unique
+  order                 Order                @relation(fields: [orderId], references: [id])
+  idempotencyKey        String               @unique
   amount                Float
   method                String // VÍ ĐIỆN TỬ / THẺ NGÂN HÀNG
-  status                PaymentStatus @default(PENDING)
+  status                PaymentStatus        @default(PENDING)
   confirmationTokenHash String?
   expiresAt             DateTime?
   providerTransactionId String?
   gatewayPaymentUrl     String?
   testAccount           String?
   testCredentialHash    String?
-  createdAt             DateTime      @default(now())
+  createdAt             DateTime             @default(now())
+  loyaltyTransactions   LoyaltyTransaction[]
 
   @@index([confirmationTokenHash])
   @@index([providerTransactionId])
+}
+
+model LoyaltyTransaction {
+  id                    String                   @id @default(uuid())
+  userId                String
+  user                  User                     @relation(fields: [userId], references: [id], onDelete: Restrict)
+  orderId               String?
+  order                 Order?                   @relation("OrderLoyaltyTransactions", fields: [orderId], references: [id], onDelete: Restrict)
+  paymentId             String?
+  payment               Payment?                 @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  type                  LoyaltyTransactionType
+  status                LoyaltyTransactionStatus
+  pointsDelta           Int
+  idempotencyKey        String                   @unique
+  reversesTransactionId String?                  @unique
+  reversesTransaction   LoyaltyTransaction?      @relation("LoyaltyTransactionReversal", fields: [reversesTransactionId], references: [id], onDelete: Restrict)
+  reversedBy            LoyaltyTransaction?      @relation("LoyaltyTransactionReversal")
+  earnedForOrderId      String?                  @unique
+  earnedForOrder        Order?                   @relation("OrderEarnedLoyalty", fields: [earnedForOrderId], references: [id], onDelete: Restrict)
+  createdAt             DateTime                 @default(now())
+
+  @@index([userId, createdAt])
+  @@index([orderId])
+  @@index([paymentId])
+  @@index([type, status])
 }

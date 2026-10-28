@@ -5,7 +5,9 @@ import {
   IsEnum,
   IsInt,
   IsOptional,
+  IsString,
   IsUUID,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
@@ -54,4 +56,18 @@ export class CreateOrderDto {
   @ValidateNested({ each: true })
   @Type(() => CreateOrderItemDto)
   items!: CreateOrderItemDto[];
+
+  @ApiPropertyOptional({ type: Number, minimum: 0, default: 0, example: 10 })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  // Optional ở tầng type: client được phép bỏ qua, giá trị mặc định 0 do
+  // OrdersService.create() chuẩn hoá qua `dto.pointsRedeemed ?? 0`.
+  pointsRedeemed?: number = 0;
+
+  @ApiPropertyOptional({ example: 'BREW10' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  promotionCode?: string;
 }

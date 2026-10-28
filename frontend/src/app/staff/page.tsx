@@ -54,6 +54,7 @@ interface Promotion {
   code: string;
   description: string;
   discountPercent: number;
+  minimumOrderAmount: number;
   startsAt: string;
   expiresAt: string;
   isActive: boolean;
@@ -63,6 +64,7 @@ interface PromotionForm {
   code: string;
   description: string;
   discountPercent: string;
+  minimumOrderAmount: string;
   startsAt: string;
   expiresAt: string;
   isActive: boolean;
@@ -72,6 +74,7 @@ const emptyPromotion: PromotionForm = {
   code: '',
   description: '',
   discountPercent: '10',
+  minimumOrderAmount: '0',
   startsAt: '',
   expiresAt: '',
   isActive: true,
@@ -263,6 +266,7 @@ export default function StaffDashboardPage() {
       code: promotion.code,
       description: promotion.description,
       discountPercent: String(promotion.discountPercent),
+      minimumOrderAmount: String(promotion.minimumOrderAmount ?? 0),
       startsAt: toDateTimeLocal(promotion.startsAt),
       expiresAt: toDateTimeLocal(promotion.expiresAt),
       isActive: promotion.isActive,
@@ -277,6 +281,7 @@ export default function StaffDashboardPage() {
       const payload = {
         ...form,
         discountPercent: Number(form.discountPercent),
+        minimumOrderAmount: Number(form.minimumOrderAmount),
         startsAt: new Date(form.startsAt).toISOString(),
         expiresAt: new Date(form.expiresAt).toISOString(),
       };
@@ -618,6 +623,23 @@ export default function StaffDashboardPage() {
                   className="mt-1 block w-full border border-stone-300 px-3 py-2"
                 />
               </label>
+              <label className="text-sm font-medium text-stone-700">
+                Đơn hàng tối thiểu (VNĐ)
+                <input
+                  required
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={form.minimumOrderAmount}
+                  onChange={(event) =>
+                    setForm({
+                      ...form,
+                      minimumOrderAmount: event.target.value,
+                    })
+                  }
+                  className="mt-1 block w-full border border-stone-300 px-3 py-2"
+                />
+              </label>
               <label className="text-sm font-medium text-stone-700 sm:col-span-2 xl:col-span-1">
                 Mô tả
                 <input
@@ -706,6 +728,7 @@ export default function StaffDashboardPage() {
                       <th className="px-4 py-3">Mã</th>
                       <th className="px-4 py-3">Mô tả</th>
                       <th className="px-4 py-3">Giảm</th>
+                      <th className="px-4 py-3">Đơn tối thiểu</th>
                       <th className="px-4 py-3">Thời hạn</th>
                       <th className="px-4 py-3">Trạng thái</th>
                       <th className="px-4 py-3">Thao tác</th>
@@ -718,6 +741,9 @@ export default function StaffDashboardPage() {
                         <td className="px-4 py-4">{promotion.description}</td>
                         <td className="px-4 py-4">
                           {promotion.discountPercent}%
+                        </td>
+                        <td className="px-4 py-4">
+                          {formatMoney(promotion.minimumOrderAmount)}
                         </td>
                         <td className="px-4 py-4">
                           {formatDate(promotion.startsAt)} –{' '}

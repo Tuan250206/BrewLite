@@ -1,0 +1,2 @@
+ALTER TABLE "Promotion"
+ADD COLUMN "minimumOrderAmount" INTEGER NOT NULL DEFAULT 0;
