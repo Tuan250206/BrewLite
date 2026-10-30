@@ -52,22 +52,7 @@ interface PaymentGatewaySession {
   name: string;
   transactionId: string;
   paymentUrl: string;
-  qrCodeDataUrl: string;
-  mockEmail: MockPaymentEmail | null;
-}
-
-interface MockPaymentEmail {
-  to: string;
-  from: string;
-  subject: string;
-  orderId: string;
-  transactionId: string;
-  amount: number;
-  method: string;
-  testAccount: string;
-  testCredential: string;
-  confirmationUrl: string;
-  expiresAt: string;
+  qrCodeDataUrl: string | null;
 }
 
 const formatPrice = (value: number) =>
@@ -132,6 +117,7 @@ export default function Home() {
   const [pendingOrderId, setPendingOrderId] = useState<string | null>(null);
   const [retryOrder, setRetryOrder] = useState<RetryOrderSummary | null>(null);
   const [paymentGatewaySession, setPaymentGatewaySession] = useState<PaymentGatewaySession | null>(null);
+  const [paymentReturnNotice, setPaymentReturnNotice] = useState<string | null>(null);
   
   const loadProducts = async () => {
     const data = await fetchProducts();
@@ -204,6 +190,122 @@ export default function Home() {
     };
   }, []);
 
+  useEffect(() => {
+    const returnUrl = new URL(window.location.href);
+    const returnStatus = returnUrl.searchParams.get('vnpayReturn');
+    if (!returnStatus) return;
+
+    const orderId = returnUrl.searchParams.get('orderId');
+    returnUrl.searchParams.delete('vnpayReturn');
+    returnUrl.searchParams.delete('orderId');
+    window.history.replaceState(
+      {},
+      '',
+      `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`,
+    );
+
+    if (!['pending', 'paid', 'failed'].includes(returnStatus) || !orderId) {
+      setPaymentReturnNotice(
+        'Không xác minh được giao dịch VNPAY. Vui lòng kiểm tra lịch sử đơn hàng.',
+      );
+      return;
+    }
+
+    if (returnStatus === 'paid') {
+      clearCart();
+      setPendingOrderId(null);
+      setPaymentReturnNotice(null);
+      setSuccessOrderId(orderId);
+      void loadProducts().catch((error) => {
+        console.error('Không thể tải lại tồn kho sau thanh toán:', error);
+        setProductsError(
+          'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
+        );
+      });
+      return;
+    }
+
+    if (returnStatus === 'failed') {
+      setPendingOrderId(null);
+      setPaymentReturnNotice(null);
+      setPaymentFailedOrderId(orderId);
+      return;
+    }
+
+    let active = true;
+    let timeoutId: ReturnType<typeof setTimeout>;
+    let attempts = 0;
+    setPaymentReturnNotice('Đang xác nhận kết quả thanh toán từ VNPAY...');
+
+    const checkPaymentStatus = async () => {
+      if (!active) return;
+      const token = sessionStorage.getItem('accessToken');
+      if (!token) {
+        setPaymentReturnNotice(
+          'Không tìm thấy phiên đăng nhập để kiểm tra giao dịch. Vui lòng đăng nhập lại.',
+        );
+        return;
+      }
+
+      try {
+        const response = await fetch(
+          `http://localhost:3001/payments/orders/${encodeURIComponent(orderId)}/status`,
+          { headers: { Authorization: `Bearer ${token}` } },
+        );
+        const status = await response.json();
+        if (!response.ok) {
+          throw new Error(
+            Array.isArray(status.message)
+              ? status.message.join(', ')
+              : status.message || 'Không thể kiểm tra trạng thái thanh toán.',
+          );
+        }
+        if (!active) return;
+
+        if (status.paymentStatus === 'PAID' || status.orderStatus === 'PAID') {
+          clearCart();
+          setPendingOrderId(null);
+          setPaymentReturnNotice(null);
+          setSuccessOrderId(orderId);
+          void loadProducts().catch((error) => {
+            console.error('Không thể tải lại tồn kho sau thanh toán:', error);
+            setProductsError(
+              'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
+            );
+          });
+          return;
+        }
+
+        if (
+          status.paymentStatus === 'PAYMENT_FAILED' ||
+          status.orderStatus === 'PAYMENT_FAILED'
+        ) {
+          setPendingOrderId(null);
+          setPaymentReturnNotice(null);
+          setPaymentFailedOrderId(orderId);
+          return;
+        }
+      } catch (error) {
+        console.error('Lỗi kiểm tra kết quả thanh toán VNPAY:', error);
+      }
+
+      attempts += 1;
+      if (attempts >= 60) {
+        setPaymentReturnNotice(
+          'VNPAY chưa gửi kết quả về kịp. Đơn hàng vẫn đang chờ xác nhận; vui lòng tải lại trang sau ít phút.',
+        );
+        return;
+      }
+      timeoutId = setTimeout(checkPaymentStatus, 2000);
+    };
+
+    void checkPaymentStatus();
+    return () => {
+      active = false;
+      clearTimeout(timeoutId);
+    };
+  }, [clearCart]);
+
   const handleLogout = () => {
     sessionStorage.removeItem('accessToken');
     sessionStorage.removeItem('currentUser');
@@ -230,8 +332,7 @@ export default function Home() {
   };
   
   const handleConfirmOrder = async (
-    method: 'WALLET' | 'CARD',
-    simulateFail: boolean,
+    method: 'CARD',
     promotionCode?: string,
     pointsRedeemed = 0,
   ) => {
@@ -286,7 +387,6 @@ export default function Home() {
         body: JSON.stringify({
           orderId,
           method: method,
-          simulateFail,
         }),
       });
 
@@ -313,7 +413,6 @@ export default function Home() {
       setPaymentGatewaySession({
         ...paymentData.gateway,
         orderId,
-        mockEmail: paymentData.mockEmail,
       });
     } catch (err: unknown) {
       const message = getErrorMessage(err);
@@ -495,6 +594,14 @@ export default function Home() {
                 className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
               >
                 {productsError}
+              </p>
+            )}
+            {paymentReturnNotice && (
+              <p
+                role="status"
+                className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
+              >
+                {paymentReturnNotice}
               </p>
             )}
 

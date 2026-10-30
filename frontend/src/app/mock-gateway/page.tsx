@@ -175,7 +175,7 @@ function MockGatewayConfirmation() {
             )}
             {!token && validPaymentDetails && (
               <p className="mt-5 text-center text-sm text-stone-600">
-                Mở link xác nhận trong email demo để xác thực giao dịch.
+                Mở giao dịch bằng liên kết thanh toán do BrewLite tạo.
               </p>
             )}
             {token && !validPaymentDetails && (

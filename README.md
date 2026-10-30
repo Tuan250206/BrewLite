@@ -22,7 +22,7 @@ BrewLite cho phép khách hàng:
 | Backend            | NestJS, TypeScript, REST API            |
 | Database           | PostgreSQL, Prisma                      |
 | Authentication     | JWT, Passport, bcrypt                   |
-| Payment            | Mock Payment Gateway                    |
+| Payment            | VNPAY Sandbox, Mock Payment Gateway       |
 | DevOps             | Docker Compose                          |
 
 ## Cấu trúc thư mục
@@ -115,6 +115,24 @@ NEXT_PUBLIC_API_URL="http://localhost:3001"
 
 Không commit các file `.env` hoặc `.env.local` chứa secret lên Git.
 
+Để chạy VNPAY Sandbox, thêm cấu hình vào `backend/.env`:
+
+```env
+FRONTEND_URL=http://localhost:3000
+PAYMENT_PROVIDER=vnpay
+VNPAY_TMN_CODE=<sandbox-terminal-code>
+VNPAY_HASH_SECRET=<sandbox-hash-secret>
+VNPAY_PAYMENT_URL=https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
+VNPAY_RETURN_URL=https://<ngrok-host>/payments/vnpay/return
+VNPAY_IPN_URL=https://<ngrok-host>/payments/vnpay/ipn
+```
+
+Chạy `ngrok http 3001`, dùng URL HTTPS được cấp làm `<ngrok-host>` và cấu hình
+cùng URL IPN trong trang quản lý VNPAY Sandbox. Sau khi thanh toán, VNPAY quay
+về backend; backend chuyển trình duyệt về `FRONTEND_URL`. Ứng dụng chờ IPN xác
+nhận trạng thái cuối cùng rồi mới hiển thị modal thành công/thất bại. Khởi động
+lại backend sau khi sửa `.env`; URL ngrok miễn phí có thể đổi sau mỗi lần chạy.
+
 ## Chạy project ở chế độ development
 
 ### Backend
@@ -163,12 +181,10 @@ Các model chính hiện có:
 | `POST /payments/webhook` | Bên A nhận callback có chữ ký từ Bên B |
 | GET    | `/orders/me`     | Xem lịch sử đơn của người dùng       |
 
-Email mock chỉ hiển thị trong ứng dụng, không gửi ra Gmail thật. Link đưa khách
-đến trang cổng thanh toán B; tại đó khách chủ động bấm xác nhận. Link có thời
-hạn 15 phút. Bên B gửi webhook ký HMAC đến Bên A; Bên A kiểm tra chữ ký, mã
-giao dịch và số tiền trước khi cập nhật payment/order. Khi thành công, tồn kho
-được giữ trong cùng transaction. Trong production cần cấu hình
-`MOCK_GATEWAY_WEBHOOK_SECRET` và `PAYMENT_WEBHOOK_URL`.
+Ở chế độ mock, email chỉ hiển thị trong ứng dụng, không gửi ra Gmail thật.
+Trong chế độ VNPAY Sandbox, callback IPN được xác minh chữ ký, mã giao dịch và
+số tiền trước khi cập nhật payment/order. Khi thanh toán thành công, tồn kho
+được giữ trong cùng transaction.
 
 Để kiểm thử nhánh thất bại, chọn checkbox **Mô phỏng thanh toán thất bại** bên
 dưới phương thức thanh toán. Ngay khi khách bấm **Thanh toán ngay**, cổng B gửi

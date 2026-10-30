@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
-import { ExternalLink, Mail, X } from 'lucide-react';
+import { useEffect, useRef } from 'react';
+import { ExternalLink, X } from 'lucide-react';
 import Image from 'next/image';
 import { getAccessToken } from '@/lib/authToken';
 
@@ -11,20 +11,7 @@ interface PaymentQrModalProps {
     name: string;
     transactionId: string;
     paymentUrl: string;
-    qrCodeDataUrl: string;
-    mockEmail: {
-      to: string;
-      from: string;
-      subject: string;
-      orderId: string;
-      transactionId: string;
-      amount: number;
-      method: string;
-      testAccount: string;
-      testCredential: string;
-      confirmationUrl: string;
-      expiresAt: string;
-    } | null;
+    qrCodeDataUrl: string | null;
   } | null;
   onClose: () => void;
   onConfirmed: (orderId: string) => void;
@@ -37,7 +24,6 @@ export default function PaymentQrModal({
   onConfirmed,
   onFailed,
 }: PaymentQrModalProps) {
-  const [showEmail, setShowEmail] = useState(false);
   const onConfirmedRef = useRef(onConfirmed);
   const onFailedRef = useRef(onFailed);
 
@@ -86,7 +72,7 @@ export default function PaymentQrModal({
     timeoutId = setTimeout(checkPaymentStatus, 1500);
     return () => {
       active = false;
-      clearTimeout(timeoutId);    
+      clearTimeout(timeoutId);
     };
   }, [session]);
 
@@ -100,93 +86,53 @@ export default function PaymentQrModal({
         className="relative w-full max-w-sm rounded-2xl border border-stone-200 bg-white p-6 text-center shadow-2xl"
         role="dialog"
       >
-        <button
-          type="button"
-          aria-label="Đóng"
-          onClick={onClose}
-          className="absolute right-4 top-4 text-stone-400 hover:text-stone-700"
-        >
-          <X className="h-5 w-5" />
-        </button>
+        {session.name !== 'VNPAY' && (
+          <button
+            type="button"
+            aria-label="Đóng"
+            onClick={onClose}
+            className="absolute right-4 top-4 text-stone-400 hover:text-stone-700"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        )}
+        <h2 id="payment-qr-title" className="text-lg font-bold text-stone-900">
+          Thanh toán {session.name}
+        </h2>
         <p className="mt-1 text-sm text-stone-600">
-          Quét mã QR hoặc mở cổng thanh toán để tiếp tục.
+          {session.qrCodeDataUrl
+            ? 'Quét mã QR hoặc mở cổng thanh toán để tiếp tục.'
+            : 'Mở cổng thanh toán để tiếp tục.'}
         </p>
         <p className="mt-1 text-xs text-stone-500">
-          Ứng dụng sẽ tự cập nhật khi nhận được phản hồi từ cổng thanh toán.
+          Ứng dụng sẽ tự cập nhật khi nhận được kết quả giao dịch.
         </p>
-        <Image
-          alt="Mã QR thanh toán "
-          className="mx-auto my-4 h-56 w-56"
-          height={224}
-          src={session.qrCodeDataUrl}
-          unoptimized
-          width={224}
-        />
+        {session.qrCodeDataUrl && (
+          <Image
+            alt="Mã QR thanh toán"
+            className="mx-auto my-4 h-56 w-56"
+            height={224}
+            src={session.qrCodeDataUrl}
+            unoptimized
+            width={224}
+          />
+        )}
+        <a
+          className="my-4 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-700 px-4 py-3 text-sm font-semibold text-white hover:bg-amber-800"
+          href={session.paymentUrl}
+          rel="noreferrer"
+          target={session.name === 'VNPAY' ? '_self' : '_blank'}
+        >
+          Mở cổng thanh toán {session.name}
+          <ExternalLink className="h-4 w-4" />
+        </a>
         <p className="mt-3 break-all text-xs text-stone-500">
           Mã giao dịch {session.transactionId}
         </p>
-        <div className="mt-5 grid grid-cols-1 gap-2">
-          <button
-            type="button"
-            onClick={() => setShowEmail((visible) => !visible)}
-            disabled={!session.mockEmail}
-            className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-stone-300 px-3 py-2.5 text-sm font-semibold text-stone-800 hover:bg-stone-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Mail className="h-4 w-4" />
-            {showEmail ? 'Ẩn email' : 'Xem email'}
-          </button>
-        </div>
-        {showEmail && session.mockEmail && (
-          <div className="mt-3 rounded-xl border border-stone-200 bg-stone-50 p-4 text-left">
-            <div className="flex items-center gap-2 text-sm font-bold text-stone-800">
-              <Mail className="h-4 w-4 text-amber-700" />
-              Email xác nhận ảo (không gửi Gmail thật)
-            </div>
-            <p className="mt-2 text-xs text-stone-600">
-              <span className="font-semibold">Đến:</span> {session.mockEmail.to}
-            </p>
-            <p className="mt-1 text-xs text-stone-600">
-              <span className="font-semibold">Từ:</span> {session.mockEmail.from}
-            </p>
-            <p className="mt-1 text-xs text-stone-600">
-              <span className="font-semibold">Tiêu đề:</span>{' '}
-              {session.mockEmail.subject}
-            </p>
-            <div className="mt-3 rounded-lg bg-white p-3 text-xs text-stone-700">
-              <p>Số tiền: {session.mockEmail.amount.toLocaleString('vi-VN')} ₫</p>
-              <p className="mt-1">
-                Phương thức: {session.mockEmail.method}
-              </p>
-              <p>
-                Tài khoản test: <strong>{session.mockEmail.testAccount}</strong>
-              </p>
-              <p className="mt-1">
-                Mật khẩu test: <strong>{session.mockEmail.testCredential}</strong>
-              </p>
-              <a
-                className="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-amber-700 px-3 py-2.5 text-sm font-semibold text-white hover:bg-amber-800"
-                href={session.mockEmail.confirmationUrl}
-                rel="noreferrer"
-                target="_blank"
-              >
-                Xác nhận thanh toán <ExternalLink className="h-4 w-4" />
-              </a>
-              <p className="mt-2 text-[11px] text-stone-500">
-                Liên kết hết hạn lúc{' '}
-                {new Date(session.mockEmail.expiresAt).toLocaleTimeString(
-                  'vi-VN',
-                )}
-                .
-              </p>
-            </div>
-          </div>
-        )}
-        <p className="mt-3 text-xs text-amber-700">
-          Bấm nút xác nhận trong email để mở cổng B, sau đó xác nhận giao dịch
-          tại đó.
-        </p>
         <p className="mt-2 text-xs text-stone-500">
-          Đóng cửa sổ này sẽ hủy đơn hàng đang chờ.
+          {session.name === 'VNPAY'
+            ? 'Sau khi thanh toán, bạn sẽ được chuyển về BrewLite để xem kết quả.'
+            : 'Đóng cửa sổ này sẽ hủy đơn hàng đang chờ.'}
         </p>
       </section>
     </div>

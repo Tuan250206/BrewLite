@@ -1,10 +1,4 @@
-import {
-  IsBoolean,
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-} from 'class-validator';
+import { IsIn, IsNotEmpty, IsString } from 'class-validator';
 
 export class CreatePaymentDto {
   @IsNotEmpty({ message: 'Mã đơn hàng không được để trống' })
@@ -12,12 +6,8 @@ export class CreatePaymentDto {
   orderId: string;
 
   @IsNotEmpty({ message: 'Vui lòng chọn phương thức thanh toán' })
-  @IsIn(['WALLET', 'CARD'], {
-    message: 'Phương thức chỉ có thể là WALLET hoặc CARD',
+  @IsIn(['CARD'], {
+    message: 'Phương thức thanh toán hiện chỉ hỗ trợ VNPAY',
   })
-  method: 'WALLET' | 'CARD';
-
-  @IsOptional()
-  @IsBoolean()
-  simulateFail?: boolean;
+  method: 'CARD';
 }

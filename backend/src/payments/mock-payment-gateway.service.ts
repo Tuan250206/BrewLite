@@ -88,9 +88,12 @@ export class MockPaymentGatewayService {
     method: string;
   }) {
     const transactionId = randomUUID();
+    const token = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
     const frontendUrl =
       process.env.FRONTEND_URL?.replace(/\/+$/, '') ?? 'http://localhost:3000';
     const paymentUrl = new URL('/mock-gateway', frontendUrl);
+    paymentUrl.searchParams.set('token', token);
     paymentUrl.searchParams.set('transactionId', transactionId);
     paymentUrl.searchParams.set('orderId', input.orderId);
     paymentUrl.searchParams.set('amount', String(input.amount));
@@ -100,49 +103,8 @@ export class MockPaymentGatewayService {
       transactionId,
       paymentUrl: paymentUrl.toString(),
       qrCodeDataUrl: await this.createQrCode(paymentUrl.toString()),
-    };
-  }
-
-  createConfirmationEmail(input: {
-    customerEmail: string;
-    orderId: string;
-    amount: number;
-    transactionId: string;
-    method: string;
-  }) {
-    const token = randomBytes(32).toString('hex');
-    const testAccount = `demo-${randomBytes(4).toString('hex')}@brewlite.test`;
-    const testCredential = randomBytes(9).toString('base64url');
-    const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
-    const frontendUrl =
-      process.env.FRONTEND_URL?.replace(/\/+$/, '') ?? 'http://localhost:3000';
-    const confirmationUrl = new URL('/mock-gateway', frontendUrl);
-    confirmationUrl.searchParams.set('token', token);
-    confirmationUrl.searchParams.set('orderId', input.orderId);
-    confirmationUrl.searchParams.set('amount', String(input.amount));
-    confirmationUrl.searchParams.set('transactionId', input.transactionId);
-    confirmationUrl.searchParams.set('method', input.method);
-
-    return {
-      tokenHash: this.hashConfirmationToken(token),
+      confirmationTokenHash: this.hashConfirmationToken(token),
       expiresAt,
-      testAccount,
-      testCredentialHash: createHash('sha256')
-        .update(testCredential)
-        .digest('hex'),
-      email: {
-        to: input.customerEmail,
-        from: 'BrewLite Mock Payment Gateway <no-reply@brewlite.test>',
-        subject: `Xác nhận thanh toán đơn hàng ${input.orderId}`,
-        orderId: input.orderId,
-        transactionId: input.transactionId,
-        amount: input.amount,
-        method: input.method,
-        testAccount,
-        testCredential,
-        confirmationUrl: confirmationUrl.toString(),
-        expiresAt: expiresAt.toISOString(),
-      },
     };
   }
 }
