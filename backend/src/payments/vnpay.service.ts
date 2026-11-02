@@ -198,8 +198,10 @@ export class VnpayService {
         );
       }
 
+      const isLocalhost =
+        url.hostname === 'localhost' || url.hostname === '127.0.0.1';
       if (
-        url.protocol !== 'https:' ||
+        (!isLocalhost && url.protocol !== 'https:') ||
         url.username ||
         url.password ||
         /[<>]|your-public-backend/i.test(value)
