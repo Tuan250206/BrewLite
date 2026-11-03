@@ -140,8 +140,6 @@ model Payment {
   expiresAt             DateTime?
   providerTransactionId String?
   gatewayPaymentUrl     String?
-  testAccount           String?
-  testCredentialHash    String?
   createdAt             DateTime             @default(now())
   loyaltyTransactions   LoyaltyTransaction[]
 

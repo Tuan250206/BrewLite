@@ -6,7 +6,7 @@ describe('MockPaymentGatewayService', () => {
     const session = await gateway.initializePayment({
       orderId: 'order-1',
       amount: 12500,
-      method: 'WALLET',
+      method: 'CARD',
     });
     const paymentUrl = new URL(session.paymentUrl);
 
@@ -16,41 +16,36 @@ describe('MockPaymentGatewayService', () => {
     );
     expect(paymentUrl.searchParams.get('orderId')).toBe('order-1');
     expect(paymentUrl.searchParams.get('amount')).toBe('12500');
-    expect(paymentUrl.searchParams.get('method')).toBe('WALLET');
+    expect(paymentUrl.searchParams.get('method')).toBe('CARD');
     expect(session.qrCodeDataUrl).toMatch(/^data:image\/png;base64,/);
   });
 
-  it('creates a mock email with an expiring confirmation link and virtual test account', () => {
+  it('creates a direct expiring confirmation URL without an email flow', async () => {
     const gateway = new MockPaymentGatewayService();
-    const email = gateway.createConfirmationEmail({
-      customerEmail: 'customer@gmail.com',
+    const session = await gateway.initializePayment({
       orderId: 'order-1',
       amount: 12500,
-      transactionId: 'gateway-tx-1',
-      method: 'WALLET',
+      method: 'CARD',
     });
-    const confirmationUrl = new URL(email.email.confirmationUrl);
+    const confirmationUrl = new URL(session.paymentUrl);
     const token = confirmationUrl.searchParams.get('token');
     if (!token) {
       throw new Error('Mock confirmation link must contain a token');
     }
 
-    expect(email.email.to).toBe('customer@gmail.com');
-    expect(email.email.testAccount).toMatch(/@brewlite\.test$/);
-    expect(email.email.testCredential).toBeTruthy();
     expect(confirmationUrl.pathname).toBe('/mock-gateway');
     expect(confirmationUrl.searchParams.get('orderId')).toBe('order-1');
     expect(confirmationUrl.searchParams.get('amount')).toBe('12500');
     expect(confirmationUrl.searchParams.get('transactionId')).toBe(
-      'gateway-tx-1',
+      session.transactionId,
     );
-    expect(confirmationUrl.searchParams.get('method')).toBe('WALLET');
+    expect(confirmationUrl.searchParams.get('method')).toBe('CARD');
     expect(confirmationUrl.searchParams.has('simulateFail')).toBe(false);
     expect(token).toBeTruthy();
-    expect(email.tokenHash).toBe(gateway.hashConfirmationToken(token));
-    expect(email.expiresAt.getTime()).toBeGreaterThan(Date.now());
-    expect(email.email.amount).toBe(12500);
-    expect(email.email.method).toBe('WALLET');
+    expect(session.confirmationTokenHash).toBe(
+      gateway.hashConfirmationToken(token),
+    );
+    expect(session.expiresAt.getTime()).toBeGreaterThan(Date.now());
   });
 
   it('sends a signed webhook to the payment callback endpoint', async () => {

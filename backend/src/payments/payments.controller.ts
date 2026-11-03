@@ -6,14 +6,18 @@ import {
   Headers,
   Param,
   Post,
+  Query,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
 import { Request } from 'express';
+import type { Response } from 'express';
 import { PaymentsService } from './payments.service';
 import { CreatePaymentDto } from './dto/create-payment.dto';
 import { PaymentWebhookDto } from './dto/payment-webhook.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import type { VnpayReturnQuery } from './vnpay.service';
 
 type AuthenticatedRequest = Request & {
   user: { userId: string; email: string };
@@ -38,6 +42,7 @@ export class PaymentsController {
       request.user.userId,
       dto,
       idempotencyKey.trim(),
+      request.ip ?? '127.0.0.1',
     );
   }
 
@@ -64,5 +69,19 @@ export class PaymentsController {
     @Headers('x-mock-gateway-signature') signature?: string,
   ) {
     return this.paymentsService.handleGatewayWebhook(payload, signature ?? '');
+  }
+
+  @Get('vnpay/return')
+  async receiveVnpayReturn(
+    @Query() query: VnpayReturnQuery,
+    @Res() response: Response,
+  ) {
+    const frontendUrl = await this.paymentsService.handleVnpayReturn(query);
+    return response.redirect(302, frontendUrl);
+  }
+
+  @Get('vnpay/ipn')
+  receiveVnpayIpn(@Query() query: VnpayReturnQuery) {
+    return this.paymentsService.handleVnpayIpn(query);
   }
 }

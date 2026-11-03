@@ -15,6 +15,7 @@ import {
 import { InventoryService } from '../inventory/inventory.service';
 import { OrderStatus } from '../orders/order-status.enum';
 import { randomUUID } from 'node:crypto';
+import { VnpayReturnQuery, VnpayService } from './vnpay.service';
 
 type PaymentProcessResult = {
   success: boolean;
@@ -27,11 +28,8 @@ type PaymentProcessResult = {
     name: string;
     transactionId: string;
     paymentUrl: string;
-    qrCodeDataUrl: string;
+    qrCodeDataUrl: string | null;
   };
-  mockEmail:
-    | ReturnType<MockPaymentGatewayService['createConfirmationEmail']>['email']
-    | null;
 };
 
 @Injectable()
@@ -40,13 +38,19 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly paymentGateway: MockPaymentGatewayService,
     private readonly inventoryService: InventoryService,
+    private readonly vnpayService: VnpayService,
   ) {}
 
   async processPayment(
     userId: string,
     dto: CreatePaymentDto,
     idempotencyKey: string,
+    clientIp = '127.0.0.1',
   ) {
+    const useVnpay =
+      (process.env.PAYMENT_PROVIDER ?? 'vnpay').trim().toLowerCase() ===
+      'vnpay';
+
     let paymentResult: PaymentProcessResult;
     try {
       paymentResult = await this.prisma.$transaction(async (transaction) => {
@@ -66,10 +70,9 @@ export class PaymentsService {
             status: true,
             total: true,
             pointsRedeemed: true,
-            user: { select: { email: true } },
           },
         });
-        if (!order || !order.user?.email) {
+        if (!order) {
           throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
         }
         if (order.status === OrderStatus.CANCELLED) {
@@ -85,7 +88,6 @@ export class PaymentsService {
               select: {
                 id: true,
                 userId: true,
-                user: { select: { email: true } },
               },
             },
           },
@@ -121,46 +123,68 @@ export class PaymentsService {
           },
         });
 
-        const gatewaySession = await this.paymentGateway.initializePayment({
-          orderId: order.id,
-          amount: order.total,
-          method: dto.method,
-        });
-        const mockEmail = this.paymentGateway.createConfirmationEmail({
-          customerEmail: order.user.email,
-          orderId: order.id,
-          amount: order.total,
-          transactionId: gatewaySession.transactionId,
-          method: dto.method,
-        });
+        if (useVnpay) {
+          const vnpaySession = this.vnpayService.createPaymentUrl({
+            transactionReference: payment.id,
+            amountVnd: order.total,
+            orderDescription: `Thanh toan don hang ${order.id}`,
+            clientIp,
+          });
 
-        await transaction.payment.update({
-          where: { id: payment.id },
-          data: {
-            providerTransactionId: gatewaySession.transactionId,
-            gatewayPaymentUrl: gatewaySession.paymentUrl,
-            confirmationTokenHash: mockEmail.tokenHash,
-            expiresAt: mockEmail.expiresAt,
-            testAccount: mockEmail.testAccount,
-            testCredentialHash: mockEmail.testCredentialHash,
-          },
-        });
+          await transaction.payment.update({
+            where: { id: payment.id },
+            data: {
+              providerTransactionId: vnpaySession.transactionReference,
+              gatewayPaymentUrl: vnpaySession.paymentUrl,
+            },
+          });
 
-        return {
-          success: true,
-          message: 'Đã khởi tạo yêu cầu thanh toán tại cổng thanh toán thử nghiệm',
-          orderId: order.id,
-          paymentId: payment.id,
-          amount: order.total,
-          status: PaymentStatus.PENDING,
-          gateway: {
-            name: 'BrewLite Mock Payment Gateway',
-            transactionId: gatewaySession.transactionId,
-            paymentUrl: gatewaySession.paymentUrl,
-            qrCodeDataUrl: gatewaySession.qrCodeDataUrl,
-          },
-          mockEmail: mockEmail.email,
-        };
+          return {
+            success: true,
+            message: 'Đã khởi tạo yêu cầu thanh toán VNPAY',
+            orderId: order.id,
+            paymentId: payment.id,
+            amount: order.total,
+            status: PaymentStatus.PENDING,
+            gateway: {
+              name: 'VNPAY',
+              transactionId: vnpaySession.transactionReference,
+              paymentUrl: vnpaySession.paymentUrl,
+              qrCodeDataUrl: null,
+            },
+          };
+        } else {
+          const gatewaySession = await this.paymentGateway.initializePayment({
+            orderId: order.id,
+            amount: order.total,
+            method: dto.method,
+          });
+          await transaction.payment.update({
+            where: { id: payment.id },
+            data: {
+              providerTransactionId: gatewaySession.transactionId,
+              gatewayPaymentUrl: gatewaySession.paymentUrl,
+              confirmationTokenHash: gatewaySession.confirmationTokenHash,
+              expiresAt: gatewaySession.expiresAt,
+            },
+          });
+
+          return {
+            success: true,
+            message:
+              'Đã khởi tạo yêu cầu thanh toán tại cổng thanh toán thử nghiệm',
+            orderId: order.id,
+            paymentId: payment.id,
+            amount: order.total,
+            status: PaymentStatus.PENDING,
+            gateway: {
+              name: 'BrewLite Mock Payment Gateway',
+              transactionId: gatewaySession.transactionId,
+              paymentUrl: gatewaySession.paymentUrl,
+              qrCodeDataUrl: gatewaySession.qrCodeDataUrl,
+            },
+          };
+        }
       });
     } catch (error) {
       const isUniqueKeyConflict =
@@ -177,7 +201,6 @@ export class PaymentsService {
             select: {
               id: true,
               userId: true,
-              user: { select: { email: true } },
             },
           },
         },
@@ -196,29 +219,6 @@ export class PaymentsService {
       } else {
         throw error;
       }
-    }
-
-    if (dto.simulateFail && paymentResult.status === PaymentStatus.PENDING) {
-      const confirmationUrl = paymentResult.mockEmail?.confirmationUrl;
-      const confirmationToken = confirmationUrl
-        ? new URL(confirmationUrl).searchParams.get('token')
-        : null;
-
-      if (!confirmationToken) {
-        throw new ConflictException(
-          'Không thể mô phỏng thất bại: thiếu liên kết xác nhận giao dịch',
-        );
-      }
-
-      const failureResult = await this.requestGatewayConfirmation(
-        confirmationToken,
-        PaymentStatus.PAYMENT_FAILED,
-      );
-      return {
-        ...paymentResult,
-        status: PaymentStatus.PAYMENT_FAILED,
-        message: failureResult.message,
-      };
     }
 
     return paymentResult;
@@ -313,6 +313,121 @@ export class PaymentsService {
       throw new ConflictException('Chữ ký webhook không hợp lệ');
     }
 
+    return this.applyVerifiedPayment(payload);
+  }
+
+  async handleVnpayReturn(query: VnpayReturnQuery) {
+    if (!this.vnpayService.verifyReturn(query)) {
+      return this.createVnpayFrontendReturnUrl('invalid');
+    }
+
+    const transactionReference = query.vnp_TxnRef;
+    if (!transactionReference) {
+      return this.createVnpayFrontendReturnUrl('invalid');
+    }
+
+    const payment = await this.prisma.payment.findFirst({
+      where: { providerTransactionId: transactionReference },
+      select: { orderId: true },
+    });
+    if (!payment) {
+      return this.createVnpayFrontendReturnUrl('invalid');
+    }
+
+    if (
+      process.env.VNPAY_RETURN_FALLBACK_ENABLED?.trim().toLowerCase() ===
+      'true'
+    ) {
+      const result = await this.handleVnpayIpn(query);
+      if (result.RspCode === '00') {
+        const status =
+          query.vnp_ResponseCode === '00' &&
+          query.vnp_TransactionStatus === '00'
+            ? 'paid'
+            : 'failed';
+        return this.createVnpayFrontendReturnUrl(status, payment.orderId);
+      }
+    }
+
+    return this.createVnpayFrontendReturnUrl('pending', payment.orderId);
+  }
+
+  private createVnpayFrontendReturnUrl(
+    status: 'pending' | 'paid' | 'failed' | 'invalid',
+    orderId?: string,
+  ) {
+    const frontendUrl = new URL(
+      process.env.FRONTEND_URL?.trim() || 'http://localhost:3000',
+    );
+    const returnUrl = new URL('/', frontendUrl);
+    returnUrl.searchParams.set('vnpayReturn', status);
+    if (orderId) {
+      returnUrl.searchParams.set('orderId', orderId);
+    }
+    return returnUrl.toString();
+  }
+
+  async handleVnpayIpn(query: VnpayReturnQuery) {
+    if (!this.vnpayService.verifyReturn(query)) {
+      return { RspCode: '97', Message: 'Invalid signature' };
+    }
+
+    const transactionReference = query.vnp_TxnRef;
+    const amountInVnpayUnits = Number(query.vnp_Amount);
+    if (
+      !transactionReference ||
+      !Number.isSafeInteger(amountInVnpayUnits) ||
+      amountInVnpayUnits <= 0 ||
+      amountInVnpayUnits % 100 !== 0 ||
+      (query.vnp_CurrCode !== undefined && query.vnp_CurrCode !== 'VND')
+    ) {
+      return { RspCode: '04', Message: 'Invalid amount or transaction' };
+    }
+
+    const amount = amountInVnpayUnits / 100;
+    const payment = await this.prisma.payment.findFirst({
+      where: { providerTransactionId: transactionReference },
+      select: { amount: true, status: true },
+    });
+
+    if (!payment) {
+      return { RspCode: '01', Message: 'Order not found' };
+    }
+    if (payment.amount !== amount) {
+      return { RspCode: '04', Message: 'Invalid amount' };
+    }
+
+    const nextStatus =
+      query.vnp_ResponseCode === '00' &&
+      query.vnp_TransactionStatus === '00'
+        ? PaymentStatus.PAID
+        : PaymentStatus.PAYMENT_FAILED;
+
+    if (payment.status === nextStatus) {
+      return { RspCode: '00', Message: 'Confirm Success' };
+    }
+    if (payment.status !== PaymentStatus.PENDING) {
+      return { RspCode: '02', Message: 'Order already confirmed' };
+    }
+
+    await this.applyVerifiedPayment({
+      eventId: query.vnp_TransactionNo ?? transactionReference,
+      transactionId: transactionReference,
+      amount,
+      status: nextStatus,
+      occurredAt: query.vnp_PayDate ?? new Date().toISOString(),
+    });
+
+    return { RspCode: '00', Message: 'Confirm Success' };
+  }
+
+  private async applyVerifiedPayment(payload: {
+    eventId: string;
+    transactionId: string;
+    amount: number;
+    status: 'PAID' | 'PAYMENT_FAILED';
+    occurredAt: string;
+  }) {
     return this.prisma.$transaction(async (transaction) => {
       const paymentReference = await transaction.payment.findFirst({
         where: { providerTransactionId: payload.transactionId },
@@ -526,12 +641,15 @@ export class PaymentsService {
       order: {
         id: string;
         userId: string | null;
-        user: { email: string } | null;
       };
     },
     userId: string,
     dto: CreatePaymentDto,
   ) {
+    const useVnpay =
+      (process.env.PAYMENT_PROVIDER ?? 'vnpay').trim().toLowerCase() ===
+      'vnpay';
+
     if (payment.order.userId !== userId) {
       throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
     }
@@ -544,35 +662,28 @@ export class PaymentsService {
 
     if (
       !payment.providerTransactionId ||
-      !payment.gatewayPaymentUrl ||
-      !payment.order.user?.email
+      !payment.gatewayPaymentUrl
     ) {
       throw new ConflictException(
         'Giao dịch chưa được khởi tạo đầy đủ tại cổng thanh toán',
       );
     }
 
-    const mockEmail =
-      payment.status === PaymentStatus.PENDING
-        ? this.paymentGateway.createConfirmationEmail({
-            customerEmail: payment.order.user.email,
-            orderId: payment.orderId,
-            amount: payment.amount,
-            transactionId: payment.providerTransactionId,
-            method: payment.method,
-          })
-        : null;
-
-    if (mockEmail) {
-      await this.prisma.payment.update({
-        where: { id: payment.id },
-        data: {
-          confirmationTokenHash: mockEmail.tokenHash,
-          expiresAt: mockEmail.expiresAt,
-          testAccount: mockEmail.testAccount,
-          testCredentialHash: mockEmail.testCredentialHash,
+    if (useVnpay) {
+      return {
+        success: true,
+        message: 'Đã khởi tạo yêu cầu thanh toán VNPAY',
+        orderId: payment.orderId,
+        paymentId: payment.id,
+        amount: payment.amount,
+        status: payment.status,
+        gateway: {
+          name: 'VNPAY',
+          transactionId: payment.providerTransactionId,
+          paymentUrl: payment.gatewayPaymentUrl,
+          qrCodeDataUrl: null,
         },
-      });
+      };
     }
 
     return {
@@ -588,7 +699,6 @@ export class PaymentsService {
         paymentUrl: payment.gatewayPaymentUrl,
         qrCodeDataUrl: await this.paymentGateway.createQrCode(payment.gatewayPaymentUrl),
       },
-      mockEmail: mockEmail?.email ?? null,
     };
   }
 }

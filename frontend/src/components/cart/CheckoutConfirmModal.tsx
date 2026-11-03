@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { X, CheckCircle, CreditCard, Wallet, Tag } from 'lucide-react';
+import { X, CheckCircle, CreditCard, Tag } from 'lucide-react';
 import type { CartItem } from '@/stores/cartStore';
 import { getAccessToken } from '@/lib/authToken';
 
@@ -44,8 +44,7 @@ interface CheckoutConfirmModalProps {
   isOpen: boolean;
   onClose: () => void;
   onConfirm: (
-    method: 'WALLET' | 'CARD',
-    simulateFail: boolean,
+    method: 'CARD',
     promotionCode?: string,
     pointsRedeemed?: number,
   ) => void;
@@ -67,8 +66,7 @@ export default function CheckoutConfirmModal({
   loading,
   lockPromotion = false,
 }: CheckoutConfirmModalProps) {
-  const [selectedMethod, setSelectedMethod] = useState<'WALLET' | 'CARD' | null>(null);
-  const [simulateFail, setSimulateFail] = useState(false);
+  const [selectedMethod, setSelectedMethod] = useState<'CARD' | null>(null);
   const [promotions, setPromotions] = useState<ActivePromotion[]>([]);
   const [selectedPromoId, setSelectedPromoId] = useState('');
   const [promotionsLoading, setPromotionsLoading] = useState(false);
@@ -494,23 +492,7 @@ export default function CheckoutConfirmModal({
         {/* Lựa chọn phương thức thanh toán */}
         <div className="space-y-2 mb-4">
           <label className="block text-xs font-semibold text-stone-700">Chọn phương thức thanh toán:</label>
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={() => setSelectedMethod('WALLET')}
-              className={`p-3 rounded-xl border text-left flex items-center gap-2.5 transition ${
-                selectedMethod === 'WALLET'
-                  ? 'border-amber-600 bg-amber-50/50 text-amber-900 ring-1 ring-amber-600'
-                  : 'border-stone-200 hover:bg-stone-50 text-stone-700'
-              }`}
-            >
-              <Wallet className="w-4 h-4 text-amber-600" />
-              <div>
-                <p className="text-xs font-bold leading-none">Ví điện tử</p>
-                <p className="text-[10px] text-stone-500 mt-1">MoMo / ZaloPay</p>
-              </div>
-            </button>
-
+          <div className="grid grid-cols-1 gap-2">
             <button
               type="button"
               onClick={() => setSelectedMethod('CARD')}
@@ -522,25 +504,14 @@ export default function CheckoutConfirmModal({
             >
               <CreditCard className="w-4 h-4 text-amber-600" />
               <div>
-                <p className="text-xs font-bold leading-none">Thẻ ngân hàng</p>
-                <p className="text-[10px] text-stone-500 mt-1">ATM / Thẻ quốc tế</p>
+                <p className="text-xs font-bold leading-none">VNPAY</p>
+                <p className="text-[10px] text-stone-500 mt-1">
+                  Thanh toán qua cổng VNPAY
+                </p>
               </div>
             </button>
           </div>
         </div>
-
-        <label className="mb-4 flex cursor-pointer items-center gap-2 rounded-xl border border-stone-200 bg-stone-50 p-2.5">
-          <input
-            type="checkbox"
-            checked={simulateFail}
-            onChange={(event) => setSimulateFail(event.target.checked)}
-            disabled={loading}
-            className="h-4 w-4 rounded border-stone-300 text-amber-600 focus:ring-amber-500"
-          />
-          <span className="text-xs text-stone-600">
-            Mô phỏng thanh toán thất bại (kiểm thử PAYMENT_FAILED)
-          </span>
-        </label>
 
         </div>
 
@@ -601,7 +572,6 @@ export default function CheckoutConfirmModal({
               selectedMethod &&
               onConfirm(
                 selectedMethod,
-                simulateFail,
                 appliedPromo?.code,
                 appliedPoints,
               )

@@ -482,15 +482,25 @@ export default function StaffDashboardPage() {
                 Làm mới
               </button>
             </div>
-            {loading ? (
-              <p className="bg-white p-8 text-center text-stone-500">
-                Đang tải đơn hàng...
-              </p>
-            ) : orders.length === 0 ? (
-              <p className="bg-white p-8 text-center text-stone-500">
-                Chưa có đơn hàng nào.
-              </p>
-            ) : (
+            {(() => {
+              const visibleOrders = orders.filter(
+                (o) => o.status !== 'PENDING' && o.status !== 'PAYMENT_FAILED',
+              );
+              if (loading) {
+                return (
+                  <p className="bg-white p-8 text-center text-stone-500">
+                    Đang tải đơn hàng...
+                  </p>
+                );
+              }
+              if (visibleOrders.length === 0) {
+                return (
+                  <p className="bg-white p-8 text-center text-stone-500">
+                    Chưa có đơn hàng nào cần xử lý.
+                  </p>
+                );
+              }
+              return (
               <div className="overflow-x-auto border border-stone-200 bg-white shadow-sm">
                 <table className="w-full min-w-[900px] text-left text-sm">
                   <thead className="bg-stone-100 text-xs uppercase text-stone-600">
@@ -505,7 +515,7 @@ export default function StaffDashboardPage() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-stone-100">
-                    {orders.map((order) => (
+                    {visibleOrders.map((order) => (
                       <tr key={order.id} className="align-top">
                         <td className="whitespace-nowrap px-4 py-4 font-semibold">
                           #{order.id.slice(0, 8)}
@@ -581,7 +591,8 @@ export default function StaffDashboardPage() {
                   </tbody>
                 </table>
               </div>
-            )}
+              );
+            })()}
           </section>
         )}
 
