@@ -108,6 +108,7 @@ model Order {
   promoDiscount            Float                @default(0)
   pointsRedeemed           Int                  @default(0)
   createdAt                DateTime             @default(now())
+  paymentDeadlineAt        DateTime             @default(now())
   items                    OrderItem[]
   payments                 Payment[]
   loyaltyTransactions      LoyaltyTransaction[] @relation("OrderLoyaltyTransactions")

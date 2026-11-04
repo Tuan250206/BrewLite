@@ -29,6 +29,12 @@ const TOPPING_PRICES: Record<ToppingType, number> = {
   [ToppingType.PUDDING_TRUNG]: 10000,
 };
 
+const PAYMENT_WINDOW_MS = 15 * 60 * 1000;
+const EXPIRY_WINDOW_MS = 60 * 1000;
+// Đơn thanh toán thất bại được giữ lại 24 giờ cho khách thử lại / nhân viên đối
+// soát, sau đó cron tự chuyển sang CANCELLED để lịch sử không tồn đọng mãi.
+const FAILED_RETENTION_MS = 24 * 60 * 60 * 1000;
+type CancellationPolicy = 'customer' | 'staff' | 'expiry';
 @Injectable()
 export class OrdersService {
   constructor(
@@ -136,6 +142,7 @@ export class OrdersService {
           promotionCode: appliedPromotion?.code ?? null,
           promoDiscount: discountAmount,
           pointsRedeemed,
+          paymentDeadlineAt: new Date(Date.now() + PAYMENT_WINDOW_MS),
           items: { create: orderItems },
         },
         include: { items: true },
@@ -161,7 +168,19 @@ export class OrdersService {
   findMine(userId: string) {
     return this.prisma.order.findMany({
       where: { userId },
-      include: { items: true },
+      include: {
+        // Kèm tên món để trang Lịch sử đơn hàng dựng lại được danh sách sản phẩm
+        // khi khách bấm "Thử lại" thanh toán.
+        items: { include: { product: { select: { name: true } } } },
+        // Đơn CANCELLED mà từng có giao dịch PAID thì chắc chắn do nhân viên hủy:
+        // khách bị chặn hủy đơn đã thanh toán, cron chỉ dọn PENDING/PAYMENT_FAILED.
+        // Trang Lịch sử dùng dấu hiệu này để báo cho khách.
+        payments: {
+          where: { status: PaymentStatus.PAID },
+          select: { id: true },
+          take: 1,
+        },
+      },
       orderBy: { createdAt: 'desc' },
     });
   }
@@ -230,7 +249,46 @@ export class OrdersService {
   }
 
   cancel(userId: string, orderId: string) {
-    return this.performCancellation(orderId, userId);
+    return this.performCancellation(orderId, userId, 'customer');
+  }
+
+  /** Đơn PENDING đã quá hạn thanh toán, dùng cho job tự hủy. */
+  findExpiredPendingOrders(limit = 50) {
+    return this.prisma.order.findMany({
+      where: {
+        status: OrderStatus.PENDING,
+        // Chỉ hủy khi đã quá hạn thêm 1 phút, để IPN giao dịch vừa thanh toán kịp về.
+        paymentDeadlineAt: { lt: new Date(Date.now() - EXPIRY_WINDOW_MS) },
+      },
+      select: { id: true },
+      orderBy: { paymentDeadlineAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  /** Tự hủy một đơn quá hạn; ném lỗi nếu đơn vừa đổi trạng thái. */
+  expirePendingOrder(orderId: string) {
+    return this.performCancellation(orderId, null, 'expiry');
+  }
+
+  /** Đơn thanh toán thất bại đã quá hạn lưu trữ (24 giờ), dùng cho job dọn dẹp. */
+  findStaleFailedOrders(limit = 50) {
+    return this.prisma.order.findMany({
+      where: {
+        status: OrderStatus.PAYMENT_FAILED,
+        paymentDeadlineAt: {
+          lt: new Date(Date.now() - FAILED_RETENTION_MS),
+        },
+      },
+      select: { id: true },
+      orderBy: { paymentDeadlineAt: 'asc' },
+      take: limit,
+    });
+  }
+
+  /** Tự hủy đơn thanh toán thất bại đã quá hạn lưu trữ. */
+  expireStaleFailedOrder(orderId: string) {
+    return this.performCancellation(orderId, null, 'expiry');
   }
 
   /**
@@ -244,6 +302,7 @@ export class OrdersService {
   private async performCancellation(
     orderId: string,
     ownerUserId: string | null,
+    policy: CancellationPolicy,
   ) {
     return this.prisma.$transaction(async (transaction) => {
       const lockedOrders = await transaction.$queryRaw<Array<{ id: string }>>`
@@ -277,13 +336,41 @@ export class OrdersService {
         );
       }
 
-      if (
+      if (policy === 'staff') {
+        // Nhân viên chỉ hủy đơn đã thanh toán và phải còn trong 15 phút đầu.
+        if (order.status !== OrderStatus.PAID) {
+          throw new BadRequestException(
+            'Nhân viên chỉ có thể hủy đơn đã thanh toán',
+          );
+        }
+        if (Date.now() - order.createdAt.getTime() > PAYMENT_WINDOW_MS) {
+          throw new BadRequestException(
+            'Đã quá 15 phút kể từ khi tạo đơn, không thể hủy đơn hàng',
+          );
+        }
+      } else if (policy === 'expiry') {
+        // PENDING: quá hạn thanh toán thêm 1 phút (đợi IPN vừa thanh toán về).
+        // PAYMENT_FAILED: quá hạn lưu trữ 24 giờ, dọn khỏi lịch sử của khách.
+        const expiredPending =
+          order.status === OrderStatus.PENDING &&
+          order.paymentDeadlineAt.getTime() <= Date.now() - EXPIRY_WINDOW_MS;
+        const staleFailed =
+          order.status === OrderStatus.PAYMENT_FAILED &&
+          order.paymentDeadlineAt.getTime() <=
+            Date.now() - FAILED_RETENTION_MS;
+
+        if (!expiredPending && !staleFailed) {
+          throw new ConflictException(
+            'Đơn hàng không còn ở trạng thái cần tự hủy',
+          );
+        }
+      } else if (
         order.status !== OrderStatus.PENDING &&
-        order.status !== OrderStatus.PAID &&
         order.status !== OrderStatus.PAYMENT_FAILED
       ) {
+        // Khách tuyệt đối không được tự hủy đơn đã thanh toán.
         throw new BadRequestException(
-          'Chỉ có thể hủy đơn hàng đang chờ, thanh toán thất bại hoặc đã thanh toán',
+          'Đơn đã thanh toán không thể tự hủy. Vui lòng liên hệ nhân viên.',
         );
       }
 
@@ -296,7 +383,7 @@ export class OrdersService {
         },
         select: { id: true },
       });
-      if (unresolvedPayment) {
+      if (unresolvedPayment && policy === 'staff') {
         throw new ConflictException(
           'Không thể hủy đơn khi giao dịch thanh toán vẫn đang chờ xác nhận',
         );
@@ -501,6 +588,15 @@ export class OrdersService {
         );
       }
 
+      if (unresolvedPayment) {
+        // Đóng giao dịch còn treo để IPN đến muộn không thể biến đơn đã hủy
+        // thành PAID (tiền đã trừ nhưng đơn đã hủy).
+        await transaction.payment.updateMany({
+          where: { orderId, status: PaymentStatus.PENDING },
+          data: { status: PaymentStatus.PAYMENT_FAILED },
+        });
+      }
+
       return transaction.order.findUniqueOrThrow({
         where: { id: orderId },
       });
@@ -524,7 +620,7 @@ export class OrdersService {
     if (status === OrderStatus.CANCELLED) {
       // Staff hủy đơn dùng chung pipeline với khách tự hủy: khoá dòng đơn, kiểm
       // tra thanh toán, hoàn/thu hồi điểm rồi mới hoàn kho và đổi trạng thái.
-      return this.performCancellation(orderId, null);
+      return this.performCancellation(orderId, null, 'staff');
     }
 
     return this.prisma.$transaction(async (transaction) => {
@@ -589,7 +685,14 @@ export class OrdersService {
           userId,
           status: OrderStatus.PAYMENT_FAILED,
         },
-        data: { status: nextStatus },
+        data: {
+          status: nextStatus,
+          // Thử lại = mở lại cửa sổ thanh toán tính từ bây giờ, không dùng mốc
+          // createdAt cũ (nếu không đơn cũ sẽ bị cron hủy ngay phút sau).
+          ...(nextStatus === OrderStatus.PENDING
+            ? { paymentDeadlineAt: new Date(Date.now() + PAYMENT_WINDOW_MS) }
+            : {}),
+        },
       });
 
       if (result.count !== 1) {

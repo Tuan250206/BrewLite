@@ -81,7 +81,11 @@ describe('OrdersService payment failure transitions', () => {
         userId: 'user-1',
         status: OrderStatus.PAYMENT_FAILED,
       },
-      data: { status: OrderStatus.PENDING },
+      data: {
+        status: OrderStatus.PENDING,
+        // Thử lại mở lại cửa sổ thanh toán tính từ bây giờ, không dùng mốc cũ.
+        paymentDeadlineAt: expect.any(Date),
+      },
     });
     expect(mockTransaction.user.updateMany).not.toHaveBeenCalled();
     expect(mockTransaction.loyaltyTransaction.create).not.toHaveBeenCalled();
@@ -400,6 +404,9 @@ describe('OrdersService promotions', () => {
       status: OrderStatus.PENDING,
       pointsRedeemed: 20,
       items: [{ productId: 'product-1', qty: 2 }],
+      // Đơn vừa tạo: còn trong cửa sổ 15 phút nên staff hủy được.
+      createdAt: new Date(),
+      paymentDeadlineAt: new Date(Date.now() + 10 * 60 * 1000),
     };
     const reservation = {
       id: 'redeem-reservation-1',
@@ -486,13 +493,17 @@ describe('OrdersService promotions', () => {
       );
     });
 
-    it('blocks cancellation while a payment is still pending at the gateway', async () => {
+    it('blocks staff cancellation while a payment is still pending at the gateway', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+      });
       transaction.payment.findFirst.mockResolvedValueOnce({
         id: 'pending-payment',
       });
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).rejects.toThrow('giao dịch thanh toán vẫn đang chờ xác nhận');
       expect(transaction.payment.findFirst).toHaveBeenCalledTimes(1);
       expect(transaction.payment.updateMany).not.toHaveBeenCalled();
@@ -527,7 +538,7 @@ describe('OrdersService promotions', () => {
         .mockResolvedValueOnce(null);
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).rejects.toThrow('không tìm thấy giao dịch PAID tương ứng');
       expect(transaction.order.updateMany).not.toHaveBeenCalled();
     });
@@ -556,7 +567,7 @@ describe('OrdersService promotions', () => {
         .mockResolvedValueOnce(earned);
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
 
       expect(transaction.user.updateMany).toHaveBeenCalledWith({
@@ -589,10 +600,10 @@ describe('OrdersService promotions', () => {
         where: { id: 'product-1' },
         data: { stock: { increment: 2 } },
       });
+      // Staff hủy hộ nên CAS không ràng buộc userId.
       expect(transaction.order.updateMany).toHaveBeenCalledWith({
         where: {
           id: order.id,
-          userId: 'user-1',
           status: OrderStatus.PAID,
         },
         data: { status: OrderStatus.CANCELLED },
@@ -617,7 +628,7 @@ describe('OrdersService promotions', () => {
       });
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
       expect(transaction.loyaltyTransaction.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -654,7 +665,7 @@ describe('OrdersService promotions', () => {
       transaction.user.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).rejects.toThrow('Không đủ điểm hiện có');
       expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
       expect(transaction.product.updateMany).not.toHaveBeenCalled();
@@ -673,7 +684,7 @@ describe('OrdersService promotions', () => {
       transaction.loyaltyTransaction.findFirst.mockResolvedValue(null);
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
       expect(transaction.user.updateMany).not.toHaveBeenCalled();
       expect(transaction.loyaltyTransaction.create).not.toHaveBeenCalled();
@@ -721,7 +732,7 @@ describe('OrdersService promotions', () => {
       transaction.product.updateMany.mockResolvedValue({ count: 0 });
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).rejects.toThrow(ConflictException);
       expect(transaction.user.updateMany).toHaveBeenCalled();
       expect(transaction.loyaltyTransaction.create).toHaveBeenCalledTimes(2);
@@ -750,7 +761,7 @@ describe('OrdersService promotions', () => {
       );
 
       await expect(
-        ordersService.cancel('user-1', order.id),
+        ordersService.updateStatusForStaff(order.id, OrderStatus.CANCELLED),
       ).rejects.toThrow('EARN reversal ledger unavailable');
       expect(transaction.user.updateMany).toHaveBeenCalled();
       expect(transaction.product.updateMany).not.toHaveBeenCalled();
@@ -809,6 +820,97 @@ describe('OrdersService promotions', () => {
         ordersService.cancel('user-1', order.id),
       ).rejects.toThrow('Không tìm thấy điểm đã giữ hợp lệ');
       expect(transaction.user.updateMany).not.toHaveBeenCalled();
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects customer cancellation of a paid order', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAID,
+      });
+      transaction.payment.findFirst.mockResolvedValue({
+        id: 'paid-payment',
+        status: PaymentStatus.PAID,
+      });
+
+      await expect(
+        ordersService.cancel('user-1', order.id),
+      ).rejects.toThrow('Đơn đã thanh toán không thể tự hủy');
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+      expect(transaction.product.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('auto-cancels a pending order whose payment window has expired', async () => {
+      // Quá `paymentDeadlineAt` thêm hơn 1 phút ân hạn cho IPN về muộn.
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        paymentDeadlineAt: new Date(Date.now() - 2 * 60 * 1000),
+      });
+
+      await expect(
+        ordersService.expirePendingOrder(order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+      // Job hủy hộ nên CAS không ràng buộc userId.
+      expect(transaction.order.updateMany).toHaveBeenCalledWith({
+        where: { id: order.id, status: OrderStatus.PENDING },
+        data: { status: OrderStatus.CANCELLED },
+      });
+      expect(transaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: reservation.id,
+          status: LoyaltyTransactionStatus.RESERVED,
+        },
+        data: { status: LoyaltyTransactionStatus.RELEASED },
+      });
+    });
+
+    it('waits out the one-minute grace before auto-cancelling', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        paymentDeadlineAt: new Date(Date.now() - 30 * 1000),
+      });
+
+      await expect(
+        ordersService.expirePendingOrder(order.id),
+      ).rejects.toThrow('không còn ở trạng thái cần tự hủy');
+      expect(transaction.order.updateMany).not.toHaveBeenCalled();
+      expect(transaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
+      expect(transaction.product.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('auto-cancels a failed payment kept beyond the 24-hour retention', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAYMENT_FAILED,
+        paymentDeadlineAt: new Date(Date.now() - 25 * 60 * 60 * 1000),
+      });
+      // Webhook PAYMENT_FAILED đã hoàn điểm nên job chỉ đổi trạng thái.
+      transaction.loyaltyTransaction.findFirst.mockResolvedValue({
+        ...reservation,
+        status: LoyaltyTransactionStatus.RELEASED,
+        reversedBy: { id: 'refund-1' },
+      });
+
+      await expect(
+        ordersService.expireStaleFailedOrder(order.id),
+      ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
+      expect(transaction.order.updateMany).toHaveBeenCalledWith({
+        where: { id: order.id, status: OrderStatus.PAYMENT_FAILED },
+        data: { status: OrderStatus.CANCELLED },
+      });
+      expect(transaction.user.updateMany).not.toHaveBeenCalled();
+    });
+
+    it('keeps a failed payment order still inside the 24-hour retention', async () => {
+      transaction.order.findUnique.mockResolvedValue({
+        ...order,
+        status: OrderStatus.PAYMENT_FAILED,
+        paymentDeadlineAt: new Date(Date.now() - 60 * 60 * 1000),
+      });
+
+      await expect(
+        ordersService.expireStaleFailedOrder(order.id),
+      ).rejects.toThrow('không còn ở trạng thái cần tự hủy');
       expect(transaction.order.updateMany).not.toHaveBeenCalled();
     });
   });
@@ -1164,6 +1266,9 @@ describe('OrdersService staff transitions', () => {
     status: OrderStatus.PAID,
     pointsRedeemed: 0,
     items: [] as Array<{ productId: string; qty: number }>,
+    // Nhân viên chỉ hủy được trong 15 phút đầu nên đơn mẫu phải là đơn vừa tạo.
+    createdAt: new Date(),
+    paymentDeadlineAt: new Date(Date.now() + 10 * 60 * 1000),
   };
   const redeemReservation = {
     id: 'redeem-1',
@@ -1301,7 +1406,7 @@ describe('OrdersService staff transitions', () => {
     });
   });
 
-  it('releases the reserved points when staff cancels an unpaid order', async () => {
+  it('releases the reserved points when the customer cancels an unpaid order', async () => {
     mockTransaction.order.findUnique.mockResolvedValue({
       ...paidOrder,
       status: OrderStatus.PENDING,
@@ -1317,8 +1422,17 @@ describe('OrdersService staff transitions', () => {
       status: OrderStatus.CANCELLED,
     });
 
-    await ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED);
+    // Nhân viên không còn quyền hủy đơn chưa thanh toán: đi qua luồng của khách.
+    await ordersService.cancel('user-1', 'order-1');
 
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PENDING,
+      },
+      data: { status: OrderStatus.CANCELLED },
+    });
     expect(mockTransaction.loyaltyTransaction.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'redeem-1',
@@ -1346,7 +1460,7 @@ describe('OrdersService staff transitions', () => {
     expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
   });
 
-  it('keeps the ledger untouched when staff cancels a failed payment order', async () => {
+  it('keeps the ledger untouched when the customer cancels a failed payment order', async () => {
     mockTransaction.order.findUnique.mockResolvedValue({
       ...paidOrder,
       status: OrderStatus.PAYMENT_FAILED,
@@ -1364,12 +1478,64 @@ describe('OrdersService staff transitions', () => {
     });
 
     await expect(
-      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+      ordersService.cancel('user-1', 'order-1'),
     ).resolves.toMatchObject({ status: OrderStatus.CANCELLED });
 
+    expect(mockTransaction.order.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'order-1',
+        userId: 'user-1',
+        status: OrderStatus.PAYMENT_FAILED,
+      },
+      data: { status: OrderStatus.CANCELLED },
+    });
     // Webhook PAYMENT_FAILED đã hoàn điểm nên hủy đơn không được hoàn lần hai.
     expect(mockTransaction.user.updateMany).not.toHaveBeenCalled();
     expect(mockTransaction.loyaltyTransaction.create).not.toHaveBeenCalled();
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects staff cancellation of an unpaid order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PENDING,
+      items: [],
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow('Nhân viên chỉ có thể hủy đơn đã thanh toán');
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+    expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects staff cancellation of a failed payment order', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      status: OrderStatus.PAYMENT_FAILED,
+      pointsRedeemed: 20,
+      items: [],
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow('Nhân viên chỉ có thể hủy đơn đã thanh toán');
+    expect(mockTransaction.loyaltyTransaction.updateMany).not.toHaveBeenCalled();
+    expect(mockTransaction.user.updateMany).not.toHaveBeenCalled();
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects staff cancellation once the 15-minute window has passed', async () => {
+    mockTransaction.order.findUnique.mockResolvedValue({
+      ...paidOrder,
+      createdAt: new Date(Date.now() - 16 * 60 * 1000),
+      items: [],
+    });
+
+    await expect(
+      ordersService.updateStatusForStaff('order-1', OrderStatus.CANCELLED),
+    ).rejects.toThrow('Đã quá 15 phút kể từ khi tạo đơn');
+    expect(mockTransaction.order.updateMany).not.toHaveBeenCalled();
     expect(mockTransaction.product.updateMany).not.toHaveBeenCalled();
   });
 
@@ -1434,5 +1600,102 @@ describe('OrdersService staff transitions', () => {
       ordersService.updateStatusForStaff('order-1', 'UNKNOWN' as OrderStatus),
     ).rejects.toThrow(BadRequestException);
     expect(mockTransaction.order.findUnique).not.toHaveBeenCalled();
+  });
+});
+
+describe('OrdersService expiry candidate queries', () => {
+  let ordersService: OrdersService;
+  const prisma = { order: { findMany: jest.fn() } };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OrdersService,
+        InventoryService,
+        { provide: PrismaService, useValue: prisma },
+      ],
+    }).compile();
+
+    ordersService = module.get(OrdersService);
+    jest.clearAllMocks();
+    prisma.order.findMany.mockResolvedValue([]);
+  });
+
+  it('selects pending orders one grace minute past their payment deadline', async () => {
+    const before = Date.now();
+    await ordersService.findExpiredPendingOrders();
+    const after = Date.now();
+
+    const args = prisma.order.findMany.mock.calls[0][0] as {
+      where: { status: OrderStatus; paymentDeadlineAt: { lt: Date } };
+      take: number;
+    };
+    expect(args.where.status).toBe(OrderStatus.PENDING);
+    // Cutoff = lúc chạy - 1 phút ân hạn cho IPN về muộn.
+    expect(args.where.paymentDeadlineAt.lt.getTime()).toBeGreaterThanOrEqual(
+      before - 60 * 1000,
+    );
+    expect(args.where.paymentDeadlineAt.lt.getTime()).toBeLessThanOrEqual(
+      after - 60 * 1000,
+    );
+    expect(args.take).toBe(50);
+  });
+
+  it('selects failed payments kept past the 24-hour retention', async () => {
+    const before = Date.now();
+    await ordersService.findStaleFailedOrders();
+    const after = Date.now();
+
+    const args = prisma.order.findMany.mock.calls[0][0] as {
+      where: { status: OrderStatus; paymentDeadlineAt: { lt: Date } };
+      take: number;
+    };
+    expect(args.where.status).toBe(OrderStatus.PAYMENT_FAILED);
+    // Cutoff = lúc chạy - 24 giờ lưu trữ.
+    expect(args.where.paymentDeadlineAt.lt.getTime()).toBeGreaterThanOrEqual(
+      before - 24 * 60 * 60 * 1000,
+    );
+    expect(args.where.paymentDeadlineAt.lt.getTime()).toBeLessThanOrEqual(
+      after - 24 * 60 * 60 * 1000,
+    );
+    expect(args.take).toBe(50);
+  });
+});
+
+describe('OrdersService order history query', () => {
+  let ordersService: OrdersService;
+  const prisma = { order: { findMany: jest.fn() } };
+
+  beforeEach(async () => {
+    const module: TestingModule = await Test.createTestingModule({
+      providers: [
+        OrdersService,
+        InventoryService,
+        { provide: PrismaService, useValue: prisma },
+      ],
+    }).compile();
+
+    ordersService = module.get(OrdersService);
+    jest.clearAllMocks();
+    prisma.order.findMany.mockResolvedValue([]);
+  });
+
+  it('returns only PAID payments so the history page can flag staff cancellations', async () => {
+    await ordersService.findMine('user-1');
+
+    // Trang Lịch sử dựa vào "CANCELLED + có Payment PAID" để biết đơn bị nhân
+    // viên hủy, nên query phải chỉ trả về giao dịch PAID.
+    const args = prisma.order.findMany.mock.calls[0][0] as {
+      where: { userId: string };
+      include: {
+        payments: { where: { status: PaymentStatus }; select: { id: true } };
+      };
+    };
+    expect(args.where).toEqual({ userId: 'user-1' });
+    expect(args.include.payments).toEqual({
+      where: { status: PaymentStatus.PAID },
+      select: { id: true },
+      take: 1,
+    });
   });
 });

@@ -20,15 +20,25 @@ const TOPPING_OPTIONS = [
   { id: 'tp4', name: 'Pudding trứng', price: 10000 },
 ];
 
+/** Các trường mà trang chi tiết dùng tới (thay cho `any` trước đây). */
+interface ProductDetail {
+  id: string;
+  name: string;
+  price: number;
+  image?: string;
+  imageUrl?: string;
+}
+
 export default function ProductDetailPage() {
   const params = useParams();
-  const productId = params.id;
+  // useParams trả về string | string[] nên chuẩn hoá về một id duy nhất.
+  const productId = Array.isArray(params.id) ? params.id[0] : params.id;
 
   const addItem = useCartStore((state) => state.addItem);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   
   // State dữ liệu sản phẩm từ Backend
-  const [product, setProduct] = useState<any>(null);
+  const [product, setProduct] = useState<ProductDetail | null>(null);
   const [loading, setLoading] = useState(true);
 
   // State lựa chọn của người dùng
@@ -55,10 +65,9 @@ export default function ProductDetailPage() {
         console.error('Lỗi khi fetch sản phẩm:', err);
         // Fallback dữ liệu mẫu nếu backend chưa trả dữ liệu
         setProduct({
-          id: productId,
+          id: productId ?? '',
           name: `Trà Sữa BrewLite #${productId}`,
           price: 45000,
-          image: null,
         });
         setLoading(false);
       });

@@ -452,6 +452,98 @@ describe('PaymentsService', () => {
     expect(gateway.initializePayment).not.toHaveBeenCalled();
   });
 
+  it('resumes a pending order with a fresh gateway session', async () => {
+    const gatewaySession = {
+      transactionId: 'gateway-tx-resume',
+      paymentUrl:
+        'http://localhost:3000/mock-gateway?token=raw-token&transactionId=gateway-tx-resume',
+      qrCodeDataUrl: 'data:image/png;base64,qr',
+      confirmationTokenHash: 'hashed-token',
+      expiresAt: new Date(Date.now() + 60000),
+    };
+    prisma.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      paymentDeadlineAt: new Date(Date.now() + 10 * 60 * 1000),
+    });
+    transaction.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      total: 12500,
+      pointsRedeemed: 0,
+    });
+    transaction.payment.findUnique.mockResolvedValue(null);
+    transaction.payment.create.mockResolvedValue({ id: 'payment-2' });
+    gateway.initializePayment.mockResolvedValue(gatewaySession);
+
+    await expect(
+      paymentsService.resumeOrderPayment('user-1', 'order-1', '10.0.0.1'),
+    ).resolves.toMatchObject({
+      success: true,
+      status: PaymentStatus.PENDING,
+      gateway: { transactionId: gatewaySession.transactionId },
+    });
+
+    // Mỗi lần tiếp tục thanh toán phải sinh idempotency key mới cho Payment mới.
+    expect(transaction.payment.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          orderId: 'order-1',
+          idempotencyKey: expect.stringMatching(/^resume-order-1-\d+$/),
+        }),
+      }),
+    );
+    // Payment treo của liên kết cũ phải bị đóng, nếu không nhân viên sẽ bị chặn
+    // hủy đơn vì tưởng còn giao dịch đang chờ xác nhận.
+    expect(transaction.payment.updateMany).toHaveBeenCalledWith({
+      where: { orderId: 'order-1', status: PaymentStatus.PENDING },
+      data: { status: PaymentStatus.PAYMENT_FAILED },
+    });
+    expect(gateway.initializePayment).toHaveBeenCalledWith({
+      orderId: 'order-1',
+      amount: 12500,
+      method: 'CARD',
+    });
+  });
+
+  it('refuses to resume an order that is no longer pending', async () => {
+    prisma.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PAID,
+    });
+
+    await expect(
+      paymentsService.resumeOrderPayment('user-1', 'order-1'),
+    ).rejects.toThrow('Chỉ đơn đang chờ thanh toán');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(gateway.initializePayment).not.toHaveBeenCalled();
+  });
+
+  it('refuses to resume an order owned by another user', async () => {
+    prisma.order.findFirst.mockResolvedValue(null);
+
+    await expect(
+      paymentsService.resumeOrderPayment('user-1', 'order-1'),
+    ).rejects.toThrow('Không tìm thấy đơn hàng cần thanh toán');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(transaction.payment.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses to resume once the payment deadline has passed', async () => {
+    // Đơn còn PENDING trong 1 phút ân hạn nhưng đã quá 15 phút thanh toán.
+    prisma.order.findFirst.mockResolvedValue({
+      id: 'order-1',
+      status: OrderStatus.PENDING,
+      paymentDeadlineAt: new Date(Date.now() - 30 * 1000),
+    });
+
+    await expect(
+      paymentsService.resumeOrderPayment('user-1', 'order-1'),
+    ).rejects.toThrow('Đơn đã quá hạn thanh toán');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(transaction.payment.create).not.toHaveBeenCalled();
+  });
+
   it('asks the mock gateway to send a signed payment webhook after confirmation', async () => {
     gateway.hashConfirmationToken.mockReturnValue('hashed-token');
     prisma.payment.findFirst.mockResolvedValue({

@@ -4,6 +4,8 @@ import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
 import { Coffee, LayoutDashboard, LogOut, Package, Tag } from 'lucide-react';
+import { useNow } from '@/hooks/useCountdown';
+import ConfirmDialog from '@/components/ui/ConfirmDialog';
 
 type Section = 'home' | 'orders' | 'promotions';
 type OrderStatus =
@@ -16,13 +18,13 @@ type OrderStatus =
   | 'CANCELLED';
 
 const ORDER_STATUS_LABELS: Record<OrderStatus, string> = {
-  PENDING: 'PENDING',
-  PAID: 'PAID',
-  PREPARING: 'PREPARING',
-  READY: 'READY',
-  COMPLETED: 'COMPLETED',
-  PAYMENT_FAILED: 'PAYMENT_FAILED',
-  CANCELLED: 'CANCELLED',
+  PENDING: 'Chờ thanh toán',
+  PAID: 'Đã thanh toán',
+  PREPARING: 'Đang pha chế',
+  READY: 'Sẵn sàng nhận',
+  COMPLETED: 'Hoàn thành',
+  PAYMENT_FAILED: 'Thanh toán thất bại',
+  CANCELLED: 'Đã hủy',
 };
 
 const NEXT_ORDER_STATUSES: Partial<Record<OrderStatus, OrderStatus>> = {
@@ -30,6 +32,25 @@ const NEXT_ORDER_STATUSES: Partial<Record<OrderStatus, OrderStatus>> = {
   PREPARING: 'READY',
   READY: 'COMPLETED',
 };
+
+// Tab lọc ở trang nhân viên. Không có PENDING/PAYMENT_FAILED vì hai trạng thái
+// đó luôn bị ẩn (cron tự dọn sau khi quá hạn thanh toán / quá hạn lưu trữ).
+type OrderTab = 'ALL' | OrderStatus;
+
+const STAFF_ORDER_TABS: OrderTab[] = [
+  'ALL',
+  'PAID',
+  'PREPARING',
+  'READY',
+  'COMPLETED',
+  'CANCELLED',
+];
+
+/** Khoá localStorage nhớ tab đang xem của nhân viên. */
+const STAFF_ORDER_TAB_STORAGE_KEY = 'brew:staff-order-tab';
+
+/** Nhân viên chỉ hủy được đơn PAID trong 15 phút đầu, khớp với backend. */
+const STAFF_CANCEL_WINDOW_MS = 15 * 60 * 1000;
 
 interface OrderItem {
   id: string;
@@ -114,7 +135,10 @@ export default function StaffDashboardPage() {
   const [token, setToken] = useState('');
   const [authChecked, setAuthChecked] = useState(false);
   const [orders, setOrders] = useState<StaffOrder[]>([]);
+  const [orderTab, setOrderTab] = useState<OrderTab>('PAID');
   const [selectedOrder, setSelectedOrder] = useState<StaffOrder | null>(null);
+  // Tick 5 giây là đủ cho cửa sổ hủy 15 phút mà không re-render bảng liên tục.
+  const now = useNow(5000);
   const [updatingOrderId, setUpdatingOrderId] = useState<string | null>(null);
   const [promotions, setPromotions] = useState<Promotion[]>([]);
   const [loading, setLoading] = useState(false);
@@ -122,6 +146,13 @@ export default function StaffDashboardPage() {
   const [form, setForm] = useState<PromotionForm>(emptyPromotion);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Hộp thoại xác nhận nội bộ, thay cho window.confirm().
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description?: string;
+    confirmLabel?: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -160,6 +191,17 @@ export default function StaffDashboardPage() {
     };
   }, [router]);
 
+  // Nhớ tab đang xem qua các lần F5. Đọc trong effect + defer để không lệch
+  // markup khi Next prerender (lúc đó chưa có localStorage).
+  useEffect(() => {
+    void Promise.resolve().then(() => {
+      const saved = localStorage.getItem(STAFF_ORDER_TAB_STORAGE_KEY);
+      if (saved && STAFF_ORDER_TABS.includes(saved as OrderTab)) {
+        setOrderTab(saved as OrderTab);
+      }
+    });
+  }, []);
+
   const requestHeaders = useCallback(
     () => ({
       Authorization: `Bearer ${token}`,
@@ -175,6 +217,17 @@ export default function StaffDashboardPage() {
     if (!response.ok) throw new Error(await getErrorMessage(response));
     setOrders(await response.json());
   }, [requestHeaders]);
+
+  const selectOrderTab = (tab: OrderTab) => {
+    setOrderTab(tab);
+    localStorage.setItem(STAFF_ORDER_TAB_STORAGE_KEY, tab);
+  };
+
+  // Cửa sổ hủy đơn trôi theo thời gian thực; `now` null ở lần render đầu nên
+  // nút tạm khoá cho tới khi đồng hồ chạy.
+  const canCancelOrder = (order: StaffOrder) =>
+    now !== null &&
+    now - new Date(order.createdAt).getTime() <= STAFF_CANCEL_WINDOW_MS;
 
   const updateOrderStatus = async (order: StaffOrder, status: OrderStatus) => {
     setUpdatingOrderId(order.id);
@@ -308,7 +361,6 @@ export default function StaffDashboardPage() {
   };
 
   const deletePromotion = async (promotion: Promotion) => {
-    if (!window.confirm(`Xóa mã khuyến mãi ${promotion.code}?`)) return;
     setError('');
     try {
       const response = await fetch(
@@ -324,6 +376,19 @@ export default function StaffDashboardPage() {
           : 'Không thể xóa khuyến mãi.',
       );
     }
+  };
+
+  /** Hỏi xác nhận trước khi xóa khuyến mãi. */
+  const requestDeletePromotion = (promotion: Promotion) => {
+    setConfirmAction({
+      title: `Xóa mã khuyến mãi ${promotion.code}?`,
+      description:
+        'Mã đã xóa sẽ không áp dụng được cho đơn mới. Các đơn đã đặt vẫn giữ nguyên giảm giá.',
+      confirmLabel: 'Xóa mã',
+      onConfirm: () => {
+        void deletePromotion(promotion);
+      },
+    });
   };
 
   if (!authChecked || !token) {
@@ -483,9 +548,19 @@ export default function StaffDashboardPage() {
               </button>
             </div>
             {(() => {
-              const visibleOrders = orders.filter(
+              // PENDING / PAYMENT_FAILED luôn ẩn khỏi trang nhân viên.
+              const staffOrders = orders.filter(
                 (o) => o.status !== 'PENDING' && o.status !== 'PAYMENT_FAILED',
               );
+              const visibleOrders =
+                orderTab === 'ALL'
+                  ? staffOrders
+                  : staffOrders.filter((o) => o.status === orderTab);
+              const countFor = (tab: OrderTab) =>
+                tab === 'ALL'
+                  ? staffOrders.length
+                  : staffOrders.filter((o) => o.status === tab).length;
+
               if (loading) {
                 return (
                   <p className="bg-white p-8 text-center text-stone-500">
@@ -493,14 +568,47 @@ export default function StaffDashboardPage() {
                   </p>
                 );
               }
-              if (visibleOrders.length === 0) {
-                return (
-                  <p className="bg-white p-8 text-center text-stone-500">
-                    Chưa có đơn hàng nào cần xử lý.
-                  </p>
-                );
-              }
+
               return (
+                <>
+                  {/* Tab trạng thái; "Tất cả" mặc định để thấy toàn bộ theo thời gian */}
+                  <div className="mb-4 flex flex-wrap gap-2">
+                    {STAFF_ORDER_TABS.map((tab) => {
+                      const isActive = orderTab === tab;
+                      return (
+                        <button
+                          key={tab}
+                          type="button"
+                          onClick={() => selectOrderTab(tab)}
+                          aria-pressed={isActive}
+                          className={`border px-3 py-1.5 text-xs font-semibold transition ${
+                            isActive
+                              ? 'border-amber-800 bg-amber-800 text-white'
+                              : 'border-stone-300 bg-white text-stone-700 hover:bg-stone-50'
+                          }`}
+                        >
+                          {tab === 'ALL' ? 'Tất cả' : ORDER_STATUS_LABELS[tab]}
+                          <span
+                            className={`ml-2 px-1.5 py-0.5 text-[10px] ${
+                              isActive
+                                ? 'bg-white/20'
+                                : 'bg-stone-100 text-stone-600'
+                            }`}
+                          >
+                            {countFor(tab)}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {visibleOrders.length === 0 ? (
+                    <p className="bg-white p-8 text-center text-stone-500">
+                      {orderTab === 'ALL'
+                        ? 'Chưa có đơn hàng nào cần xử lý.'
+                        : `Không có đơn ở trạng thái ${ORDER_STATUS_LABELS[orderTab]}.`}
+                    </p>
+                  ) : (
               <div className="overflow-x-auto border border-stone-200 bg-white shadow-sm">
                 <table className="w-full min-w-[900px] text-left text-sm">
                   <thead className="bg-stone-100 text-xs uppercase text-stone-600">
@@ -561,19 +669,31 @@ export default function StaffDashboardPage() {
                           {order.status === 'PAID' && (
                             <button
                               type="button"
-                              disabled={updatingOrderId === order.id}
+                              disabled={
+                                updatingOrderId === order.id ||
+                                !canCancelOrder(order)
+                              }
+                              title={
+                                canCancelOrder(order)
+                                  ? 'Chỉ hủy được trong 15 phút đầu sau khi đặt'
+                                  : 'Đã quá 15 phút kể từ khi đặt đơn, không thể hủy'
+                              }
                               onClick={() => {
-                                if (
-                                  window.confirm(
-                                    `Hủy đơn hàng #${order.id.slice(0, 8)}?`,
-                                  )
-                                ) {
-                                  void updateOrderStatus(order, 'CANCELLED');
-                                }
+                                setConfirmAction({
+                                  title: `Hủy đơn hàng #${order.id.slice(0, 8)}?`,
+                                  description:
+                                    'Đơn đã thanh toán sẽ được hoàn điểm cho khách và hoàn lại tồn kho. Thao tác không thể hoàn tác.',
+                                  confirmLabel: 'Hủy đơn',
+                                  onConfirm: () => {
+                                    void updateOrderStatus(order, 'CANCELLED');
+                                  },
+                                });
                               }}
-                              className="mt-2 block font-semibold text-red-700 hover:underline disabled:cursor-wait disabled:opacity-50"
+                              className="mt-2 block font-semibold text-red-700 hover:underline disabled:cursor-not-allowed disabled:text-stone-400 disabled:no-underline disabled:opacity-60"
                             >
-                              Hủy đơn hàng
+                              {now === null || canCancelOrder(order)
+                                ? 'Hủy đơn hàng'
+                                : 'Đã quá 15 phút'}
                             </button>
                           )}
                         </td>
@@ -591,6 +711,8 @@ export default function StaffDashboardPage() {
                   </tbody>
                 </table>
               </div>
+                  )}
+                </>
               );
             })()}
           </section>
@@ -773,7 +895,7 @@ export default function StaffDashboardPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => void deletePromotion(promotion)}
+                            onClick={() => requestDeletePromotion(promotion)}
                             className="font-semibold text-red-700 hover:underline"
                           >
                             Xóa
@@ -869,6 +991,20 @@ export default function StaffDashboardPage() {
             </section>
           </div>
         )}
+
+        <ConfirmDialog
+          isOpen={confirmAction !== null}
+          title={confirmAction?.title ?? ''}
+          description={confirmAction?.description}
+          confirmLabel={confirmAction?.confirmLabel}
+          onConfirm={() => {
+            // Đóng hộp thoại rồi chạy tiếp như window.confirm() trước đây.
+            const action = confirmAction;
+            setConfirmAction(null);
+            action?.onConfirm();
+          }}
+          onClose={() => setConfirmAction(null)}
+        />
       </main>
     </div>
   );

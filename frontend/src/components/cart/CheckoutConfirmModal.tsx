@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { X, CheckCircle, CreditCard, Tag } from 'lucide-react';
 import type { CartItem } from '@/stores/cartStore';
 import { getAccessToken } from '@/lib/authToken';
+import InlineAlert from '@/components/ui/InlineAlert';
 
 interface ActivePromotion {
   id: string;
@@ -20,6 +21,8 @@ export interface RetryOrderSummary {
   promoDiscount: number;
   pointsRedeemed: number;
   total: number;
+  // Món của đơn cũ (khi thử lại từ Lịch sử đơn hàng); không có thì dùng giỏ hiện tại.
+  items?: CartItem[];
 }
 
 function isActivePromotion(value: unknown): value is ActivePromotion {
@@ -54,6 +57,8 @@ interface CheckoutConfirmModalProps {
   retryOrder?: RetryOrderSummary | null;
   loading: boolean;
   lockPromotion?: boolean;
+  /** Lỗi khi khởi tạo thanh toán, hiển thị ngay trong modal. */
+  error?: string | null;
 }
 
 export default function CheckoutConfirmModal({
@@ -65,6 +70,7 @@ export default function CheckoutConfirmModal({
   retryOrder = null,
   loading,
   lockPromotion = false,
+  error = null,
 }: CheckoutConfirmModalProps) {
   const [selectedMethod, setSelectedMethod] = useState<'CARD' | null>(null);
   const [promotions, setPromotions] = useState<ActivePromotion[]>([]);
@@ -82,25 +88,34 @@ export default function CheckoutConfirmModal({
 
   useEffect(() => {
     if (!isOpen) return;
+    // Mọi setState trong thân effect đều hoãn sang microtask để tránh render
+    // dây chuyền (rule react-hooks/set-state-in-effect).
     if (retryOrder) {
-      setPromotions([]);
-      setSelectedPromoId('');
-      setPromotionsError(null);
-      setPromotionsLoading(false);
+      void Promise.resolve().then(() => {
+        setPromotions([]);
+        setSelectedPromoId('');
+        setPromotionsError(null);
+        setPromotionsLoading(false);
+      });
       return;
     }
 
     const token = getAccessToken();
     if (!token) {
-      setPromotions([]);
-      setSelectedPromoId('');
-      setPromotionsError('Đăng nhập để xem mã giảm giá.');
+      void Promise.resolve().then(() => {
+        setPromotions([]);
+        setSelectedPromoId('');
+        setPromotionsError('Đăng nhập để xem mã giảm giá.');
+      });
       return;
     }
 
     let cancelled = false;
-    setPromotionsLoading(true);
-    setPromotionsError(null);
+    void Promise.resolve().then(() => {
+      if (cancelled) return;
+      setPromotionsLoading(true);
+      setPromotionsError(null);
+    });
 
     fetch('http://localhost:3001/promotions/active', {
       headers: { Authorization: `Bearer ${token}` },
@@ -161,8 +176,12 @@ export default function CheckoutConfirmModal({
       return;
     }
     if (retryOrder) {
-      setCurrentLoyaltyPoints(null);
-      setLoyaltyPointsStatus('idle');
+      void Promise.resolve().then(() => {
+        if (loyaltyRequestId.current === requestId) {
+          setCurrentLoyaltyPoints(null);
+          setLoyaltyPointsStatus('idle');
+        }
+      });
       return;
     }
 
@@ -241,11 +260,9 @@ export default function CheckoutConfirmModal({
     totalPrice >= selectedPromo.minimumOrderAmount;
   const appliedPromo = selectedPromoEligible ? selectedPromo : undefined;
 
-  useEffect(() => {
-    if (selectedPromoId && !selectedPromoEligible) {
-      setSelectedPromoId('');
-    }
-  }, [selectedPromoEligible, selectedPromoId]);
+  // Cố ý KHÔNG tự bỏ chọn mã khi đơn tụt xuống dưới mức tối thiểu: giữ lựa chọn
+  // của khách và để cảnh báo vàng bên dưới giải thích "Mã chưa được áp dụng".
+  // `appliedPromo` đã là undefined trong trường hợp này nên không gửi mã sai.
 
   const discountAmount = retryOrder
     ? retryOrder.promoDiscount
@@ -261,29 +278,8 @@ export default function CheckoutConfirmModal({
         currentLoyaltyPoints ?? 0,
         Math.floor((displayTotal * 0.5) / 100),
       );
-  const cartSignature = items
-    .map((item) => `${item.productId}:${item.quantity}:${item.unitPrice}`)
-    .join('|');
-
-  useEffect(() => {
-    if (retryOrder) return;
-    setSelectedPoints((currentPoints) =>
-      currentPoints > 0 &&
-      (loyaltyPointsStatus !== 'loaded' ||
-        currentPoints < 10 ||
-        currentPoints > maximumRedeemablePoints)
-        ? 0
-        : currentPoints,
-    );
-  }, [
-    cartSignature,
-    displayTotal,
-    loyaltyPointsStatus,
-    maximumRedeemablePoints,
-    retryOrder,
-    selectedPromoId,
-  ]);
-
+  // Tương tự mã giảm giá: không reset điểm về 0 khi vượt mức cho phép mà để
+  // `pointsSelectionValid` chặn áp dụng và cảnh báo bên dưới nhắc khách.
   const pointsSelectionValid =
     selectedPoints === 0 ||
     (loyaltyPointsStatus === 'loaded' &&
@@ -557,6 +553,7 @@ export default function CheckoutConfirmModal({
         </div>
 
         {/* Nút thao tác */}
+        <InlineAlert className="mb-3" message={error} />
         <div className="flex gap-2.5">
           <button
             type="button"
