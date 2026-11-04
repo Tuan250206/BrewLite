@@ -9,10 +9,10 @@ import { InventoryModule } from './inventory/inventory.module';
 import { OrdersModule } from './orders/orders.module';
 import { PaymentsModule } from './payments/payments.module';
 import { PromotionsModule } from './promotions/promotions.module';
-
+import { ScheduleModule } from '@nestjs/schedule';
 
 @Module({
-  imports: [PrismaModule, AuthModule, ProductsModule, InventoryModule, OrdersModule, PaymentsModule, PromotionsModule],
+  imports: [ScheduleModule.forRoot(), PrismaModule, AuthModule, ProductsModule, InventoryModule, OrdersModule, PaymentsModule, PromotionsModule],
   controllers: [AppController],
   providers: [AppService],
 })

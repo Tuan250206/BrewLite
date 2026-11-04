@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { User, BriefcaseBusiness, ChevronDown, Package, LogOut } from 'lucide-react';
 
 interface UserNavProps {
-  currentUser: any;
+  /** Chỉ cần email để hiển thị tên rút gọn; chưa đăng nhập thì null. */
+  currentUser: { email: string } | null;
   onOpenAuthModal: () => void;
   onLogout: () => void;
 }

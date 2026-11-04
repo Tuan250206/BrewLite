@@ -58,6 +58,19 @@ export class PaymentsController {
     );
   }
 
+  @UseGuards(JwtAuthGuard)
+  @Post('orders/:orderId/resume')
+  resumeOrderPayment(
+    @Req() request: AuthenticatedRequest,
+    @Param('orderId') orderId: string,
+  ) {
+    return this.paymentsService.resumeOrderPayment(
+      request.user.userId,
+      orderId,
+      request.ip ?? '127.0.0.1',
+    );
+  }
+
   @Post('gateway-confirm/:token')
   confirmAtMockGateway(@Param('token') token: string) {
     return this.paymentsService.requestGatewayConfirmation(token);

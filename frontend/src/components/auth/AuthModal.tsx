@@ -25,6 +25,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
+  // Đăng ký thành công thì báo ngay trong modal thay vì alert() của trình duyệt.
+  const [success, setSuccess] = useState('');
   const [loading, setLoading] = useState(false);
 
   if (!isOpen) return null;
@@ -32,6 +34,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setSuccess('');
 
     if (!isLogin && password !== confirmPassword) {
       setError('Mật khẩu nhập lại không khớp!');
@@ -70,10 +73,10 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
           onClose();
         }
       } else {
-        alert('Đăng ký tài khoản thành công! Vui lòng đăng nhập.');
         setIsLogin(true);
         setPassword('');
         setConfirmPassword('');
+        setSuccess('Đăng ký tài khoản thành công! Vui lòng đăng nhập.');
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : 'Đã xảy ra lỗi.');
@@ -115,7 +118,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
           </button>
           <button
             type="button"
-            onClick={() => { setIsLogin(false); setError(''); }}
+            onClick={() => { setIsLogin(false); setError(''); setSuccess(''); }}
             className={`flex-1 py-1.5 text-xs font-semibold rounded-lg transition ${
               !isLogin ? 'bg-white text-stone-900 shadow-sm' : 'text-stone-500 hover:text-stone-800'
             }`}
@@ -123,6 +126,12 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: AuthModalProps
             Đăng ký
           </button>
         </div>
+
+        {success && (
+          <p className="mb-3 rounded-lg border border-emerald-200 bg-emerald-50 p-2.5 text-xs font-medium text-emerald-700" role="status">
+            {success}
+          </p>
+        )}
 
         {error && (
           <div className="mb-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-xs font-medium text-red-600">

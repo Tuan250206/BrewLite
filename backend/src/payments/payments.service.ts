@@ -114,6 +114,15 @@ export class PaymentsService {
           }
         }
 
+        // Mỗi lần tạo liên kết thanh toán (đặt đơn mới, thử lại, hoặc "tiếp tục
+        // thanh toán") là một Payment mới. Đóng các Payment cũ còn PENDING của cùng
+        // đơn để: (1) chỉ còn một liên kết VNPAY sống, (2) nhân viên không bị chặn
+        // hủy đơn vì còn giao dịch treo khi khách đã trả bằng liên kết mới.
+        await transaction.payment.updateMany({
+          where: { orderId: order.id, status: PaymentStatus.PENDING },
+          data: { status: PaymentStatus.PAYMENT_FAILED },
+        });
+
         const payment = await transaction.payment.create({
           data: {
             orderId: order.id,
@@ -297,6 +306,47 @@ export class PaymentsService {
       orderStatus: order.status,
       paymentStatus: order.payments[0]?.status ?? null,
     };
+  }
+
+  /**
+   * Tạo lại liên kết thanh toán VNPAY cho đơn đang chờ.
+   * Cố ý KHÔNG gia hạn `paymentDeadlineAt`: khách chỉ được trả trong cửa sổ
+   * 15 phút tính từ lúc tạo đơn, quá hạn thì cron tự hủy.
+   */
+  async resumeOrderPayment(
+    userId: string,
+    orderId: string,
+    clientIp = '127.0.0.1',
+  ) {
+    const order = await this.prisma.order.findFirst({
+      where: { id: orderId, userId },
+      select: { id: true, status: true, paymentDeadlineAt: true },
+    });
+
+    if (!order) {
+      throw new NotFoundException('Không tìm thấy đơn hàng cần thanh toán');
+    }
+    if (order.status !== OrderStatus.PENDING) {
+      throw new ConflictException(
+        'Chỉ đơn đang chờ thanh toán mới có thể tiếp tục thanh toán',
+      );
+    }
+    // Trong 1 phút ân hạn (chờ IPN về muộn) đơn vẫn là PENDING nhưng đã hết hạn
+    // thanh toán; không được cấp thêm liên kết mới lúc này.
+    if (order.paymentDeadlineAt.getTime() <= Date.now()) {
+      throw new ConflictException(
+        'Đơn đã quá hạn thanh toán. Vui lòng đặt đơn hàng mới',
+      );
+    }
+
+    // Tái dùng nguyên luồng tạo payment: giữ kiểm tra điểm, kiểm tra đơn đã hủy,
+    // và sinh `vnp_TxnRef` mới vì mỗi Payment có providerTransactionId riêng.
+    return this.processPayment(
+      userId,
+      { orderId: order.id, method: 'CARD' },
+      `resume-${order.id}-${Date.now()}`,
+      clientIp,
+    );
   }
 
   async handleGatewayWebhook(

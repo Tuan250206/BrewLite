@@ -14,6 +14,12 @@ import OrderSuccessModal from '@/components/cart/OrderSuccessModal';
 import OutOfStockModal from '@/components/cart/OutOfStockModal';
 import PaymentFailedModal from '@/components/cart/PaymentFailedModal';
 import PaymentQrModal from '@/components/cart/PaymentQrModal';
+import InlineAlert from '@/components/ui/InlineAlert';
+import NoticeDialog from '@/components/ui/NoticeDialog';
+import {
+  RETRY_ORDER_STORAGE_KEY,
+  type RetryOrderHandoff,
+} from '@/lib/retryOrderHandoff';
 
 interface BackendProduct {
   id: string | number;
@@ -109,7 +115,21 @@ export default function Home() {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [outOfStockMessage, setOutOfStockMessage] = useState<string | null>(null);
   const [paymentFailedOrderId, setPaymentFailedOrderId] = useState<string | null>(null);
-  const [isUpdatingFailedOrder, setIsUpdatingFailedOrder] = useState(false);
+  // Nút nào đang được bấm (chỉ nút đó hiện "Đang xử lý...").
+  const [failedOrderAction, setFailedOrderAction] = useState<
+    'retry' | 'cancel' | null
+  >(null);
+  const [failedOrderError, setFailedOrderError] = useState<string | null>(null);
+  const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  // Hộp thoại thông báo nội bộ, thay cho alert() của trình duyệt.
+  const [dialog, setDialog] = useState<{
+    title: string;
+    description?: string;
+    detail?: string;
+    tone?: 'error' | 'success' | 'info';
+    /** Hiện thêm nút sang trang Lịch sử đơn hàng. */
+    historyLink?: boolean;
+  } | null>(null);
   const [checkoutModalKey, setCheckoutModalKey] = useState(0);
   const [isCheckingOut, setIsCheckingOut] = useState(false);
   const clearCart = useCartStore((state) => state.clearCart);
@@ -136,6 +156,28 @@ export default function Home() {
         setProductsError("Không thể tải thực đơn. Vui lòng thử tải lại trang.");
       })
       .finally(() => setLoading(false));
+  }, []);
+
+  useEffect(() => {
+    // Giữ idiom defer của dự án để không setState đồng bộ trong effect.
+    void Promise.resolve().then(() => {
+      const raw = sessionStorage.getItem(RETRY_ORDER_STORAGE_KEY);
+      if (!raw) return;
+      sessionStorage.removeItem(RETRY_ORDER_STORAGE_KEY);
+
+      try {
+        const parsed = JSON.parse(raw) as RetryOrderHandoff;
+        if (typeof parsed.orderId !== 'string' || !isRetryOrderSummary(parsed)) {
+          return;
+        }
+        setRetryOrder(parsed);
+        setPendingOrderId(parsed.orderId);
+        setCheckoutModalKey((key) => key + 1);
+        setShowConfirmModal(true);
+      } catch {
+        // Dữ liệu bàn giao hỏng thì bỏ qua, khách về trang chủ bình thường.
+      }
+    });
   }, []);
 
   useEffect(() => {
@@ -205,37 +247,53 @@ export default function Home() {
     );
 
     if (!['pending', 'paid', 'failed'].includes(returnStatus) || !orderId) {
-      setPaymentReturnNotice(
-        'Không xác minh được giao dịch VNPAY. Vui lòng kiểm tra lịch sử đơn hàng.',
+      // Hoãn setState sang microtask: effect chỉ đọc query string, tránh render
+      // dây chuyền ngay trong thân effect (rule react-hooks/set-state-in-effect).
+      void Promise.resolve().then(() =>
+        setPaymentReturnNotice(
+          'Không xác minh được giao dịch VNPAY. Vui lòng kiểm tra lịch sử đơn hàng.',
+        ),
       );
       return;
     }
 
     if (returnStatus === 'paid') {
-      clearCart();
-      setPendingOrderId(null);
-      setPaymentReturnNotice(null);
-      setSuccessOrderId(orderId);
-      void loadProducts().catch((error) => {
-        console.error('Không thể tải lại tồn kho sau thanh toán:', error);
-        setProductsError(
-          'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
-        );
+      void Promise.resolve().then(() => {
+        clearCart();
+        setPendingOrderId(null);
+        setPaymentReturnNotice(null);
+        setSuccessOrderId(orderId);
       });
+      // loadProducts() cũng gọi setState nên phải gọi trong microtask, không
+      // gọi trực tiếp trong thân effect.
+      void Promise.resolve()
+        .then(() => loadProducts())
+        .catch((error) => {
+          console.error('Không thể tải lại tồn kho sau thanh toán:', error);
+          setProductsError(
+            'Thanh toán thành công nhưng chưa cập nhật được tồn kho. Vui lòng tải lại trang.',
+          );
+        });
       return;
     }
 
     if (returnStatus === 'failed') {
-      setPendingOrderId(null);
-      setPaymentReturnNotice(null);
-      setPaymentFailedOrderId(orderId);
+      void Promise.resolve().then(() => {
+        setPendingOrderId(null);
+        setPaymentReturnNotice(null);
+        setPaymentFailedOrderId(orderId);
+      });
       return;
     }
 
     let active = true;
     let timeoutId: ReturnType<typeof setTimeout>;
     let attempts = 0;
-    setPaymentReturnNotice('Đang xác nhận kết quả thanh toán từ VNPAY...');
+    void Promise.resolve().then(() => {
+      if (active) {
+        setPaymentReturnNotice('Đang xác nhận kết quả thanh toán từ VNPAY...');
+      }
+    });
 
     const checkPaymentStatus = async () => {
       if (!active) return;
@@ -315,7 +373,11 @@ export default function Home() {
 
   const handleCheckoutClick = () => {
     if (cartList.length === 0) {
-      alert('Giỏ hàng đang trống!');
+      setDialog({
+        title: 'Giỏ hàng đang trống',
+        description: 'Vui lòng chọn món trước khi tiến hành đặt hàng.',
+        tone: 'info',
+      });
       return;
     }
 
@@ -327,6 +389,7 @@ export default function Home() {
 
     setPendingOrderId(null);
     setRetryOrder(null);
+    setCheckoutError(null);
     setCheckoutModalKey((key) => key + 1);
     setShowConfirmModal(true);
   };
@@ -344,6 +407,7 @@ export default function Home() {
     }
 
     setIsCheckingOut(true);
+    setCheckoutError(null);
     try {
       let orderId = pendingOrderId;
       if (!orderId) {
@@ -428,9 +492,35 @@ export default function Home() {
             "Không thể cập nhật tồn kho mới. Vui lòng tải lại trang.",
           );
         }
-      } else alert(message || 'Đã xảy ra lỗi khi khởi tạo thanh toán.');
+      } else {
+        console.error('Không thể khởi tạo thanh toán:', message);
+        setCheckoutError(
+          'Không thể khởi tạo thanh toán cho đơn này. Vui lòng thử lại.',
+        );
+      }
     } finally {
       setIsCheckingOut(false);
+    }
+  };
+
+  /** Hỏi lại trạng thái thật của đơn: tab khác có thể đã hủy/thanh toán đơn này. */
+  const fetchOrderStatus = async (
+    orderId: string,
+    token: string,
+  ): Promise<string | null> => {
+    try {
+      const response = await fetch('http://localhost:3001/orders/me', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) return null;
+      const orders = (await response.json()) as Array<{
+        id: string;
+        status: string;
+      }>;
+      return orders.find((order) => order.id === orderId)?.status ?? null;
+    } catch (error) {
+      console.error('Không kiểm tra được trạng thái đơn hàng:', error);
+      return null;
     }
   };
 
@@ -444,45 +534,105 @@ export default function Home() {
       return;
     }
 
-    setIsUpdatingFailedOrder(true);
+    const orderId = paymentFailedOrderId;
+    const closeFailedModal = () => {
+      setPaymentFailedOrderId(null);
+      setPendingOrderId(null);
+      setRetryOrder(null);
+    };
+
+    setFailedOrderAction(action === 'retry-payment' ? 'retry' : 'cancel');
+    setFailedOrderError(null);
     try {
       const response = await fetch(
-        `http://localhost:3001/orders/${paymentFailedOrderId}/${action}`,
+        `http://localhost:3001/orders/${orderId}/${action}`,
         {
           method: 'PATCH',
           headers: { Authorization: `Bearer ${token}` },
         },
       );
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const message = Array.isArray(data.message)
-          ? data.message.join(', ')
-          : String(data.message || 'Không thể cập nhật trạng thái đơn hàng');
-        throw new Error(message);
+        // Message của backend là quy tắc nội bộ, không hiển thị cho khách.
+        // 4xx = đơn đã đổi trạng thái ở nơi khác (bình thường) → chỉ cảnh báo gọn.
+        // 5xx = máy chủ lỗi thật → log lỗi để còn truy vết.
+        const logDetail = {
+          status: response.status,
+          action,
+          orderId,
+          message: (data as { message?: string | string[] }).message,
+        };
+        if (response.status >= 500) {
+          console.error('[failed-order] Máy chủ lỗi khi cập nhật đơn:', logDetail);
+        } else {
+          console.warn('[failed-order] Yêu cầu bị từ chối:', logDetail);
+        }
+        const status = await fetchOrderStatus(orderId, token);
+
+        if (status === 'CANCELLED') {
+          closeFailedModal();
+          setDialog({
+            title: 'Đơn hàng đã được hủy',
+            description:
+              'Đơn này đã được hủy trước đó, có thể ở một tab khác. Vui lòng kiểm tra Lịch sử đơn hàng.',
+            detail: `Mã đơn: ${orderId}`,
+            tone: 'info',
+            historyLink: true,
+          });
+          return;
+        }
+
+        if (status === 'PAID') {
+          closeFailedModal();
+          setDialog({
+            title: 'Đơn hàng đã được thanh toán',
+            description:
+              'Giao dịch của đơn này đã hoàn tất trước đó. Vui lòng kiểm tra Lịch sử đơn hàng.',
+            detail: `Mã đơn: ${orderId}`,
+            tone: 'success',
+            historyLink: true,
+          });
+          return;
+        }
+
+        setFailedOrderError(
+          action === 'retry-payment'
+            ? 'Không thể thử lại đơn này ngay bây giờ. Vui lòng kiểm tra Lịch sử đơn hàng hoặc thử lại sau.'
+            : 'Không thể hủy đơn này ngay bây giờ. Vui lòng kiểm tra Lịch sử đơn hàng hoặc thử lại sau.',
+        );
+        return;
       }
 
       if (action === 'retry-payment') {
         if (!isRetryOrderSummary(data)) {
-          throw new Error('Không nhận được thông tin Order để thử thanh toán lại.');
+          setFailedOrderError(
+            'Không nhận được thông tin đơn hàng để thử thanh toán lại. Vui lòng kiểm tra Lịch sử đơn hàng.',
+          );
+          return;
         }
         setRetryOrder(data);
-        setPendingOrderId(paymentFailedOrderId);
+        setPendingOrderId(orderId);
         setCheckoutModalKey((key) => key + 1);
         setPaymentFailedOrderId(null);
         setShowConfirmModal(true);
       } else {
-        setPendingOrderId(null);
-        setRetryOrder(null);
-        setPaymentFailedOrderId(null);
+        closeFailedModal();
+        setDialog({
+          title: 'Đã hủy đơn hàng',
+          description:
+            'Đơn hàng đã được hủy. Bạn có thể đặt lại đơn mới bất cứ lúc nào.',
+          detail: `Mã đơn: ${orderId}`,
+          tone: 'success',
+          historyLink: true,
+        });
       }
     } catch (error) {
-      alert(
-        error instanceof Error
-          ? error.message
-          : 'Không thể cập nhật trạng thái đơn hàng.',
+      console.error('Lỗi cập nhật đơn thanh toán thất bại:', error);
+      setFailedOrderError(
+        'Không thể kết nối tới hệ thống. Vui lòng kiểm tra kết nối mạng và thử lại.',
       );
     } finally {
-      setIsUpdatingFailedOrder(false);
+      setFailedOrderAction(null);
     }
   };
 
@@ -589,20 +739,14 @@ export default function Home() {
               </div>
             )}
             {productsError && (
-              <p
-                role="alert"
-                className="mb-4 rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-700"
-              >
-                {productsError}
-              </p>
+              <InlineAlert className="mb-4" message={productsError} />
             )}
             {paymentReturnNotice && (
-              <p
-                role="status"
-                className="mb-4 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800"
-              >
-                {paymentReturnNotice}
-              </p>
+              <InlineAlert
+                className="mb-4"
+                message={paymentReturnNotice}
+                tone="info"
+              />
             )}
 
             {/* 2. EMPTY STATE */}
@@ -800,12 +944,13 @@ export default function Home() {
         isOpen={showConfirmModal}
         onClose={handleCancelPendingOrder}
         onConfirm={handleConfirmOrder}
-        items={cartList}
+        items={retryOrder?.items ?? cartList}
         totalPrice={subtotal}
         loyaltyPoints={currentUser?.loyaltyPoints}
         retryOrder={retryOrder}
         loading={isCheckingOut}
         lockPromotion={Boolean(pendingOrderId)}
+        error={checkoutError}
       />
       <OutOfStockModal
         isOpen={outOfStockMessage !== null}
@@ -814,9 +959,34 @@ export default function Home() {
       />
       <PaymentFailedModal
         orderId={paymentFailedOrderId}
-        loading={isUpdatingFailedOrder}
+        pendingAction={failedOrderAction}
+        error={failedOrderError}
         onRetry={() => updateFailedOrder('retry-payment')}
         onCancel={() => updateFailedOrder('cancel')}
+      />
+      <NoticeDialog
+        isOpen={dialog !== null}
+        title={dialog?.title ?? ''}
+        description={dialog?.description}
+        detail={dialog?.detail}
+        tone={dialog?.tone}
+        actions={[
+          {
+            label: 'Đóng',
+            variant: 'secondary',
+            onClick: () => setDialog(null),
+          },
+          ...(dialog?.historyLink
+            ? [
+                {
+                  label: 'Xem lịch sử đơn hàng',
+                  href: '/orders',
+                  variant: 'primary' as const,
+                },
+              ]
+            : []),
+        ]}
+        onClose={() => setDialog(null)}
       />
       <PaymentQrModal
         key={paymentGatewaySession?.transactionId ?? 'no-payment-session'}
