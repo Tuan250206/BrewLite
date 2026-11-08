@@ -15,11 +15,14 @@ import { InventoryService } from '../inventory/inventory.service';
 import { CreateOrderDto, ProductSize, ToppingType } from './dto/create-order.dto';
 import { OrderStatus } from './order-status.enum';
 import { assertTransition } from './order-state-machine';
+import { SIZE_PRICE_DELTAS } from '../inventory/recipe-calculator';
 
+// Chênh giá theo size: giá trị lấy từ recipe-calculator để chỉ có một nơi
+// khai báo con số (tránh sửa một chỗ quên chỗ kia).
 const SIZE_MODIFIERS: Record<ProductSize, number> = {
-  [ProductSize.S]: -5000,
-  [ProductSize.M]: 0,
-  [ProductSize.L]: 10000,
+  [ProductSize.S]: SIZE_PRICE_DELTAS.S,
+  [ProductSize.M]: SIZE_PRICE_DELTAS.M,
+  [ProductSize.L]: SIZE_PRICE_DELTAS.L,
 };
 
 const TOPPING_PRICES: Record<ToppingType, number> = {
@@ -61,11 +64,6 @@ export class OrdersService {
         if (!product) {
           throw new NotFoundException(`Product not found: ${item.productId}`);
         }
-        if (product.stock < item.qty) {
-          throw new BadRequestException(
-            `Insufficient stock for: ${product.name}`,
-          );
-        }
 
         const sizeModifier = SIZE_MODIFIERS[item.size] ?? 0;
         const toppingPrice = item.topping && item.topping.length > 0 ? item.topping.reduce((sum, t) => sum + (TOPPING_PRICES[t] ?? 0), 0) : 0;
@@ -79,6 +77,17 @@ export class OrdersService {
           lineTotal: unitPrice * item.qty,
         };
       });
+
+      // Chặn sớm theo tồn kho NGUYÊN LIỆU (nguồn chuẩn). Đây chỉ là kiểm tra
+      // mềm; chốt chặn thật nằm ở bước trừ kho khi đơn chuyển PAID.
+      await this.inventoryService.assertOrderAvailabilityInTransaction(
+        transaction,
+        dto.items.map((item) => ({
+          productId: item.productId,
+          size: item.size,
+          qty: item.qty,
+        })),
+      );
 
       const subtotal = orderItems.reduce((sum, item) => sum + item.lineTotal, 0);
       const appliedPromotion = await this.resolveActivePromotion(
@@ -172,11 +181,17 @@ export class OrdersService {
         // Kèm tên món để trang Lịch sử đơn hàng dựng lại được danh sách sản phẩm
         // khi khách bấm "Thử lại" thanh toán.
         items: { include: { product: { select: { name: true } } } },
-        // Đơn CANCELLED mà từng có giao dịch PAID thì chắc chắn do nhân viên hủy:
-        // khách bị chặn hủy đơn đã thanh toán, cron chỉ dọn PENDING/PAYMENT_FAILED.
-        // Trang Lịch sử dùng dấu hiệu này để báo cho khách.
+        
+        // Đơn CANCELLED mà từng có giao dịch PAID/REFUNDED thì chắc chắn do
+        // nhân viên hủy: khách bị chặn hủy đơn đã thanh toán, cron chỉ dọn
+        // PENDING/PAYMENT_FAILED. Trang Lịch sử dùng dấu hiệu này để báo khách.
+        
+        // PAID hoặc REFUNDED: nhân viên hủy đơn đã thanh toán sẽ lật Payment
+        // sang REFUNDED, nên phải tính cả hai mới nhận ra đơn bị hủy.
         payments: {
-          where: { status: PaymentStatus.PAID },
+          where: {
+            status: { in: [PaymentStatus.PAID, PaymentStatus.REFUNDED] },
+          },
           select: { id: true },
           take: 1,
         },
@@ -569,10 +584,24 @@ export class OrdersService {
       }
 
       if (order.status === OrderStatus.PAID) {
-        await this.inventoryService.restoreStockInTransaction(
+        // Hoàn kho theo sổ StockMovement: đúng bằng số đã trừ lúc thanh toán,
+        // kể cả khi công thức bị sửa sau đó. Đơn cũ chưa có sổ thì tự rơi về
+        // nhánh hoàn theo Product.stock bên trong service.
+        await this.inventoryService.restoreForOrderInTransaction(
           transaction,
-          order.items,
+          orderId,
+          order.items.map((item) => ({
+            productId: item.productId,
+            qty: item.qty,
+          })),
         );
+
+        // Tiền là giả lập nên không hoàn thật, nhưng bản ghi Payment phải đúng:
+        // PAID -> REFUNDED. Order vẫn PAID -> CANCELLED theo state machine.
+        await transaction.payment.updateMany({
+          where: { orderId, status: PaymentStatus.PAID },
+          data: { status: PaymentStatus.REFUNDED },
+        });
       }
 
       const update = await transaction.order.updateMany({

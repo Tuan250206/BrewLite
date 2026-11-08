@@ -509,7 +509,7 @@ export class PaymentsService {
               userId: true,
               status: true,
               pointsRedeemed: true,
-              items: { select: { productId: true, qty: true } },
+              items: { select: { productId: true, size: true, qty: true } },
             },
           },
         },
@@ -549,8 +549,12 @@ export class PaymentsService {
       }
 
       if (nextStatus === PaymentStatus.PAID) {
-        await this.inventoryService.reserveStockInTransaction(
+        // Trừ kho theo NGUYÊN LIỆU (nguồn chuẩn) + ghi sổ StockMovement.
+        // Nếu thiếu hàng, cả transaction rollback: Payment và Order vẫn PENDING,
+        // không có chuyện thu tiền mà không xuất được hàng.
+        await this.inventoryService.deductForOrderInTransaction(
           transaction,
+          payment.order.id,
           payment.order.items,
         );
       }

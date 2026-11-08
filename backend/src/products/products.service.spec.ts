@@ -1,5 +1,6 @@
 import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { InventoryService } from '../inventory/inventory.service';
 import { PrismaService } from '../prisma.service';
 import { ProductsService } from './products.service';
 
@@ -22,6 +23,9 @@ describe('ProductsService', () => {
       findUnique: jest.fn(),
     },
   };
+  const mockInventoryService = {
+    getAvailabilityByProduct: jest.fn(),
+  };
 
   beforeEach(async () => {
     const module: TestingModule = await Test.createTestingModule({
@@ -31,9 +35,15 @@ describe('ProductsService', () => {
           provide: PrismaService,
           useValue: mockPrismaService,
         },
+        {
+          provide: InventoryService,
+          useValue: mockInventoryService,
+        },
       ],
     }).compile();
 
+    // Mặc định: chưa có công thức nào -> giữ nguyên stock của product.
+    mockInventoryService.getAvailabilityByProduct.mockResolvedValue(new Map());
     productsService = module.get<ProductsService>(ProductsService);
 
     // Xóa lịch sử lời gọi mock trước mỗi test
@@ -54,6 +64,16 @@ describe('ProductsService', () => {
         orderBy: { name: 'asc' },
       });
       expect(result).toEqual([mockProduct]);
+    });
+    it('ghi đè stock bằng số ly tính từ nguyên liệu', async () => {
+      mockPrismaService.product.findMany.mockResolvedValue([mockProduct]);
+      mockInventoryService.getAvailabilityByProduct.mockResolvedValue(
+        new Map([['product-uuid-123', 7]]),
+      );
+
+      const result = await productsService.findAll();
+
+      expect(result[0].stock).toBe(7);
     });
   });
 

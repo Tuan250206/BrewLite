@@ -1,6 +1,11 @@
 import { MockPaymentGatewayService } from './mock-payment-gateway.service';
 
 describe('MockPaymentGatewayService', () => {
+  // URL cổng giả lập dựng từ FRONTEND_URL; xoá để không dính env của suite chạy trước.
+  beforeEach(() => {
+    delete process.env.FRONTEND_URL;
+  });
+
   it('returns a gateway URL and a QR code encoding the order payment details', async () => {
     const gateway = new MockPaymentGatewayService();
     const session = await gateway.initializePayment({
@@ -69,10 +74,7 @@ describe('MockPaymentGatewayService', () => {
         success: true,
         status: 'PAID',
       });
-      const [url, request] = fetchMock.mock.calls[0] as [
-        string,
-        RequestInit,
-      ];
+      const [url, request] = fetchMock.mock.calls[0] as [string, RequestInit];
       const headers = new Headers(request.headers);
 
       expect(url).toBe('http://127.0.0.1:3001/payments/webhook');

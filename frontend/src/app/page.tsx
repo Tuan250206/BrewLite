@@ -145,6 +145,27 @@ export default function Home() {
     setProductsError(null);
   };
 
+  /** Số ly còn lại của một món; undefined khi chưa tải xong danh sách. */
+  const cartStockFor = (productId: string) =>
+    products.find((product) => String(product.id) === productId)?.stock;
+
+  /** Không cho bấm "+" vượt quá số ly còn làm được. */
+  const capCartQuantity = (productId: string, next: number) => {
+    const stock = cartStockFor(productId);
+    return stock === undefined ? next : Math.min(next, Math.max(stock, 1));
+  };
+
+  /** Cảnh báo (không chặn) khi số lượng trong giỏ đã vượt tồn. */
+  const cartStockWarning = (productId: string, quantity: number) => {
+    const stock = cartStockFor(productId);
+    if (stock === undefined || quantity <= stock) return null;
+    return (
+      <p className="mt-1 text-xs font-semibold text-[#f6d49a]">
+        Món này chỉ còn số lượng giới hạn — hãy giảm số lượng trước khi đặt.
+      </p>
+    );
+  };
+
   useEffect(() => {
     fetchProducts()
       .then((data) => {
@@ -790,8 +811,12 @@ export default function Home() {
                         <div>
                           <p className="text-[11px] tracking-[0.08em] text-stone-500">Giá</p>
                           <p className="text-2xl font-bold text-stone-900">{formatPrice(product.price)}</p>
-                          <p className={`mt-1 text-xs ${product.stock > 0 ? "text-emerald-700" : "font-semibold text-red-600"}`}>
-                            {product.stock > 0 ? `Còn ${product.stock}` : "Hết hàng"}
+                          <p className={`mt-1 text-xs ${product.stock <= 0 ? "font-semibold text-red-600" : product.stock <= 10 ? "font-semibold text-amber-700" : "text-emerald-700"}`}>
+                            {product.stock <= 0
+                              ? "Hết hàng"
+                              : product.stock <= 10
+                                ? "Sắp hết hàng"
+                                : "Còn hàng"}
                           </p>
                         </div>
 
@@ -847,6 +872,7 @@ export default function Home() {
                         Size {item.size}
                         {item.topping?.length ? ` • ${item.topping.join(", ")}` : ""}
                       </p>
+                      {cartStockWarning(item.productId, item.quantity)}
                       <div className="mt-2 flex items-center gap-2">
                       {/* Nút Giảm (-) */}
                       <button
@@ -884,7 +910,12 @@ export default function Home() {
                       <button
                         type="button"
                         aria-label={`Tăng số lượng ${item.name}`}
-                        onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                        onClick={() =>
+                          updateQuantity(
+                            item.id,
+                            capCartQuantity(item.productId, item.quantity + 1),
+                          )
+                        }
                         className="flex h-6 w-6 items-center justify-center rounded-full bg-white/10 text-white transition hover:bg-white/20 select-none active:scale-95"
                       >
                         <Plus size={12} />

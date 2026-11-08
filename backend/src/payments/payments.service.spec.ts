@@ -58,6 +58,7 @@ describe('PaymentsService', () => {
   };
   const inventory = {
     reserveStockInTransaction: jest.fn(),
+    deductForOrderInTransaction: jest.fn(),
   };
   const vnpay = {
     createPaymentUrl: jest.fn(),
@@ -675,8 +676,9 @@ describe('PaymentsService', () => {
       status: PaymentStatus.PAID,
       orderId: 'order-1',
     });
-    expect(inventory.reserveStockInTransaction).toHaveBeenCalledWith(
+    expect(inventory.deductForOrderInTransaction).toHaveBeenCalledWith(
       transaction,
+      'order-1',
       [{ productId: 'product-1', qty: 2 }],
     );
     expect(transaction.payment.updateMany).toHaveBeenCalledWith({

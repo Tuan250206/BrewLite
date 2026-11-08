@@ -22,6 +22,7 @@ enum PaymentStatus {
   PENDING
   PAID
   PAYMENT_FAILED
+  REFUNDED
 }
 
 enum UserRole {
@@ -76,6 +77,7 @@ model Product {
   stock      Int         @default(0)
   orderItems OrderItem[]
   cartItems  CartItem[]
+  recipe     RecipeItem[]
 }
 
 // Thực thể CartItem (Quản lý giỏ hàng)
@@ -171,4 +173,62 @@ model LoyaltyTransaction {
   @@index([orderId])
   @@index([paymentId])
   @@index([type, status])
+}
+
+enum IngredientUsage {
+  RECIPE // nguyên liệu riêng của món (nằm trong RecipeItem)
+  PACKAGING // ly, nắp, ống hút, túi
+  SUGAR
+  ICE
+}
+
+enum StockReason {
+  ORDER // trừ kho khi đơn chuyển PAID
+  ORDER_CANCELLED // hoàn kho khi hủy đơn đã thanh toán
+  RESTOCK // nhập hàng
+  ADJUSTMENT // kiểm kho / điều chỉnh tay
+}
+
+model Ingredient {
+  id         String          @id @default(uuid())
+  name       String          @unique
+  unit       String // g, ml, cái
+  usageType  IngredientUsage @default(RECIPE)
+  // Bao bì / đường / đá: lượng cho 1 ly Size M. RECIPE để null vì định lượng
+  // nằm trong RecipeItem.qtySizeM.
+  perCupQty  Decimal?        @db.Decimal(10, 3)
+  stockQty   Decimal         @default(0) @db.Decimal(12, 3)
+  minStock   Decimal         @default(0) @db.Decimal(12, 3)
+  unitCost   Decimal         @default(0) @db.Decimal(12, 2)
+  createdAt  DateTime        @default(now())
+  recipeItems RecipeItem[]
+  movements   StockMovement[]
+}
+
+model RecipeItem {
+  id           String     @id @default(uuid())
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id], onDelete: Cascade)
+  ingredientId String
+  // Restrict: nguyên liệu còn trong công thức thì không xóa được (giữ lịch sử kho).
+  ingredient   Ingredient @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  qtySizeM     Decimal    @db.Decimal(10, 3)
+
+  @@unique([productId, ingredientId])
+  @@index([ingredientId])
+}
+
+model StockMovement {
+  id           String      @id @default(uuid())
+  ingredientId String
+  ingredient   Ingredient  @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+  change       Decimal     @db.Decimal(12, 3) // âm = xuất, dương = nhập
+  reason       StockReason
+  orderId      String?
+  staffId      String?
+  note         String?
+  createdAt    DateTime    @default(now())
+
+  @@index([ingredientId, createdAt])
+  @@index([orderId])
 }
