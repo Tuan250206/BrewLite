@@ -19,14 +19,13 @@ const TOPPING_OPTIONS = [
   { id: 'tp3', name: 'Cream Cheese', price: 15000 },
   { id: 'tp4', name: 'Pudding trứng', price: 10000 },
 ];
-
-/** Các trường mà trang chi tiết dùng tới (thay cho `any` trước đây). */
 interface ProductDetail {
   id: string;
   name: string;
   price: number;
   image?: string;
   imageUrl?: string;
+  stock: number;
 }
 
 export default function ProductDetailPage() {
@@ -68,6 +67,7 @@ export default function ProductDetailPage() {
           id: productId ?? '',
           name: `Trà Sữa BrewLite #${productId}`,
           price: 45000,
+          stock: 0,
         });
         setLoading(false);
       });
@@ -95,6 +95,9 @@ export default function ProductDetailPage() {
 
   // Tổng tiền = Giá đơn vị x Số lượng
   const totalPrice = unitPrice * quantity;
+  // Số ly còn làm được tính theo size M — cũng là đơn vị backend dùng.
+  const available = product?.stock ?? 0;
+  const overStock = quantity > available;
 
   // Xử lý Thêm vào giỏ hàng qua Zustand Store
   const handleAddToCart = () => {
@@ -170,6 +173,21 @@ export default function ProductDetailPage() {
             <h2 className="text-2xl font-bold text-gray-900">{product?.name}</h2>
             <p className="text-2xl font-bold text-amber-600 mt-1">
               {totalPrice.toLocaleString('vi-VN')}đ
+            </p>
+            <p
+              className={`mt-1 text-sm font-semibold ${
+                available <= 0
+                  ? 'text-red-600'
+                  : available <= 10
+                    ? 'text-amber-700'
+                    : 'text-emerald-700'
+              }`}
+            >
+              {available <= 0
+                ? 'Tạm hết hàng'
+                : available <= 10
+                  ? 'Sắp hết hàng'
+                  : 'Còn hàng'}
             </p>
           </div>
 
@@ -256,7 +274,7 @@ export default function ProductDetailPage() {
                   if (isNaN(val) || val <= 0) {
                     setQuantity(0); // Cho phép xóa trắng để người dùng gõ số mới
                   } else {
-                    setQuantity(val);
+                    setQuantity(Math.min(val, Math.max(available, 1)));
                   }
                 }}
                 onBlur={() => {
@@ -269,7 +287,11 @@ export default function ProductDetailPage() {
               {/* Nút Tăng (+) */}
               <button
                 type="button"
-                onClick={() => setQuantity(quantity + 1)}
+                onClick={() =>
+                  setQuantity((current) =>
+                    Math.min(current + 1, Math.max(available, 1)),
+                  )
+                }
                 className="px-3.5 py-1.5 bg-gray-100 hover:bg-gray-200 font-bold text-gray-600 transition select-none active:bg-gray-300"
               >
                 +
@@ -278,11 +300,20 @@ export default function ProductDetailPage() {
           </div>
 
           {/* Nút Thêm vào giỏ hàng */}
+          {available > 0 && overStock && (
+            <p className="text-sm font-semibold text-amber-700">
+              Món này chỉ còn số lượng giới hạn. Số lượng đã được điều chỉnh.
+            </p>
+          )}
+
           <button
             onClick={handleAddToCart}
-            className="w-full py-3 bg-amber-600 text-white font-bold rounded-lg shadow hover:bg-amber-700 active:scale-[0.99] transition"
+            disabled={available <= 0}
+            className="w-full py-3 bg-amber-600 text-white font-bold rounded-lg shadow hover:bg-amber-700 active:scale-[0.99] transition disabled:cursor-not-allowed disabled:bg-stone-300 disabled:text-stone-600 disabled:shadow-none"
           >
-            Thêm vào giỏ hàng • {totalPrice.toLocaleString('vi-VN')}đ
+            {available > 0
+              ? `Thêm vào giỏ hàng • ${totalPrice.toLocaleString('vi-VN')}đ`
+              : 'Tạm hết hàng'}
           </button>
         </div>
       </div>

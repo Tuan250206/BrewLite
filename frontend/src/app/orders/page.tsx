@@ -34,7 +34,8 @@ interface Order {
   createdAt: string;
   paymentDeadlineAt: string;
   items: OrderItem[];
-  // Chỉ chứa giao dịch PAID: đơn đã hủy mà còn giao dịch PAID là do nhân viên hủy.
+  // Chứa giao dịch PAID hoặc REFUNDED: đơn đã hủy mà còn giao dịch là do
+  // nhân viên hủy. FE chỉ cần mảng khác rỗng nên không phải sửa code.
   payments?: Array<{ id: string }>;
 }
 

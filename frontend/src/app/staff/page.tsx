@@ -3,11 +3,13 @@
 import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useState } from 'react';
-import { Coffee, LayoutDashboard, LogOut, Package, Tag } from 'lucide-react';
+import { BookOpen, Boxes, Coffee, LayoutDashboard, LogOut, Package, Tag } from 'lucide-react';
 import { useNow } from '@/hooks/useCountdown';
 import ConfirmDialog from '@/components/ui/ConfirmDialog';
+import InventoryManager from '@/components/staff/InventoryManager';
+import RecipeManager from '@/components/staff/RecipeManager';
 
-type Section = 'home' | 'orders' | 'promotions';
+type Section = 'home' | 'orders' | 'promotions' | 'inventory' | 'recipes';
 type OrderStatus =
   | 'PENDING'
   | 'PAID'
@@ -276,7 +278,7 @@ export default function StaffDashboardPage() {
 
   useEffect(() => {
     if (!authChecked || !token) return;
-    if (section === 'home') return;
+    if (section === 'home' || section === 'inventory' || section === 'recipes') return;
     let active = true;
     const load = section === 'orders' ? loadOrders : loadPromotions;
     void Promise.resolve().then(async () => {
@@ -403,6 +405,8 @@ export default function StaffDashboardPage() {
     { id: 'home', label: 'Trang chủ', icon: LayoutDashboard },
     { id: 'orders', label: 'Quản lý đơn hàng', icon: Package },
     { id: 'promotions', label: 'Quản lý khuyến mãi', icon: Tag },
+    { id: 'inventory', label: 'Quản lý kho', icon: Boxes },
+    { id: 'recipes', label: 'Quản lý công thức & giá cả', icon: BookOpen },
   ];
 
   return (
@@ -524,6 +528,30 @@ export default function StaffDashboardPage() {
                 </span>
                 <span className="mt-1 block text-sm text-stone-500">
                   Tạo và cập nhật mã giảm giá.
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('inventory')}
+                className="border border-stone-200 bg-white p-5 text-left shadow-sm transition hover:border-amber-400"
+              >
+                <Boxes className="text-amber-800" />
+                <p className="mt-3 font-semibold">Quản lý kho</p>
+                <p className="mt-1 text-sm text-stone-600">
+                  Theo dõi tồn nguyên liệu và nhập hàng.
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setSection('recipes')}
+                className="border border-stone-200 bg-white p-5 text-left shadow-sm transition hover:border-amber-400"
+              >
+                <BookOpen className="text-amber-800" />
+                <span className="mt-3 block font-semibold">
+                  Quản lý công thức & giá cả
+                </span>
+                <span className="mt-1 block text-sm text-stone-500">
+                  Sửa định lượng nguyên liệu và xem chi phí từng size.
                 </span>
               </button>
             </div>
@@ -909,6 +937,8 @@ export default function StaffDashboardPage() {
             </div>
           </section>
         )}
+        {section === 'inventory' && <InventoryManager token={token} />}
+        {section === 'recipes' && <RecipeManager token={token} />}
         {selectedOrder && (
           <div
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
