@@ -379,6 +379,8 @@ export class OrdersService {
             'Đơn hàng không còn ở trạng thái cần tự hủy',
           );
         }
+      } else if (order.status === OrderStatus.CANCELLED) {
+        throw new BadRequestException('Đơn hàng đã được hủy trước đó.');
       } else if (
         order.status !== OrderStatus.PENDING &&
         order.status !== OrderStatus.PAYMENT_FAILED
