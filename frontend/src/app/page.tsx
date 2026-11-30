@@ -68,6 +68,55 @@ const formatPrice = (value: number) =>
     maximumFractionDigits: 0,
   }).format(value);
 
+function CartItemQuantityInput({
+  itemId,
+  quantity,
+  updateQuantity,
+  removeItem,
+}: {
+  itemId: string;
+  quantity: number;
+  updateQuantity: (id: string, quantity: number) => void;
+  removeItem: (id: string) => void;
+}) {
+  const [val, setVal] = useState(String(quantity));
+
+  useEffect(() => {
+    setVal(String(quantity));
+  }, [quantity]);
+
+  return (
+    <input
+      type="number"
+      min={1}
+      value={val}
+      onChange={(e) => {
+        const nextVal = e.target.value;
+        setVal(nextVal);
+        const parsed = parseInt(nextVal, 10);
+        if (!isNaN(parsed) && parsed > 0) {
+          updateQuantity(itemId, parsed);
+        }
+      }}
+      onBlur={() => {
+        const parsed = parseInt(val, 10);
+        if (isNaN(parsed) || parsed <= 0) {
+          removeItem(itemId);
+        } else {
+          updateQuantity(itemId, parsed);
+          setVal(String(parsed));
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.currentTarget.blur();
+        }
+      }}
+      className="w-10 rounded border border-white/20 bg-white/10 py-0.5 text-center text-sm font-semibold text-white outline-none focus:border-[#f6d49a] focus:ring-1 focus:ring-[#f6d49a] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+    />
+  );
+}
+
 const subscribeToHydration = () => () => {};
 const getHydrationSnapshot = () => true;
 const getServerHydrationSnapshot = () => false;
@@ -885,25 +934,11 @@ export default function Home() {
                       </button>
 
                       {/* Ô số ở giữa: vừa hiển thị, vừa click vào nhập số được ngay */}
-                      <input
-                        type="number"
-                        min={1}
-                        value={item.quantity === 0 ? '' : item.quantity}
-                        onChange={(e) => {
-                          const val = parseInt(e.target.value, 10);
-                          if (isNaN(val) || val <= 0) {
-                            updateQuantity(item.id, 0); // Cho phép xóa trắng để gõ số mới
-                          } else {
-                            updateQuantity(item.id, val);
-                          }
-                        }}
-                        onBlur={() => {
-                          // Khi click ra ngoài mà lỡ để trống hoặc 0 thì tự phục hồi về 1
-                          if (!item.quantity || item.quantity < 1) {
-                            updateQuantity(item.id, 1);
-                          }
-                        }}
-                        className="w-10 rounded border border-white/20 bg-white/10 py-0.5 text-center text-sm font-semibold text-white outline-none focus:border-[#f6d49a] focus:ring-1 focus:ring-[#f6d49a] [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                      <CartItemQuantityInput
+                        itemId={item.id}
+                        quantity={item.quantity}
+                        updateQuantity={updateQuantity}
+                        removeItem={removeItem}
                       />
 
                       {/* Nút Tăng (+) */}
